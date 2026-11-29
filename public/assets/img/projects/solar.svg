@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" font-family="IBM Plex Mono, Consolas, monospace"><title>IoT solar power monitoring and load control system</title><rect width="640" height="400" fill="#0b0b0e"/><g stroke="#ffffff" stroke-opacity=".05"><path d="M0 50h640M0 100h640M0 150h640M0 200h640M0 250h640M0 300h640M0 350h640M80 0v400M160 0v400M240 0v400M320 0v400M400 0v400M480 0v400M560 0v400"/></g>
+<circle cx="110" cy="80" r="26" fill="#f59e0b"/><g stroke="#f59e0b" stroke-width="3" stroke-linecap="round"><path d="M110 40v-14M110 134v-14M70 80h-14M164 80h-14M82 52l-10 -10M148 118l-10 -10M82 108l-10 10M148 42l-10 10"/></g>
+<g transform="translate(70 170) skewX(-14)"><rect width="190" height="120" fill="#13233f" stroke="#a1a1aa" stroke-width="2"/><g stroke="#6c8fd1" stroke-width="1.5"><path d="M47.5 0v120M95 0v120M142.5 0v120M0 40h190M0 80h190"/></g></g>
+<path d="M120 290 v40 M200 290 v40" stroke="#5a5a64" stroke-width="4"/>
+<path d="M236 230 H280" stroke="#22c4ee" stroke-width="2.5"/>
+<g transform="translate(280 196)"><rect width="96" height="70" rx="6" fill="#0f3d2e" stroke="#4ade80" stroke-width="1.5"/><rect x="30" y="20" width="36" height="30" rx="3" fill="#0b0b0e" stroke="#e4e4e7"/><g stroke="#4ade80" stroke-width="2"><path d="M36 20v-8M48 20v-8M60 20v-8M36 50v8M48 50v8M60 50v8"/></g><text x="48" y="90" fill="#a1a1aa" font-size="11" text-anchor="middle">MCU</text></g>
+<path d="M328 196 c0 -30 10 -50 30 -60" stroke="#22c4ee" stroke-width="1.5" fill="none" stroke-dasharray="4 4"/><g fill="none" stroke="#22c4ee" stroke-width="2"><path d="M354 128 a12 12 0 0 1 16 0"/><path d="M348 120 a22 22 0 0 1 28 0"/></g>
+<path d="M376 230 H420" stroke="#22c4ee" stroke-width="2.5"/>
+<g transform="translate(420 70)"><rect width="190" height="140" rx="10" fill="#121216" stroke="#3a3a42"/><text x="14" y="24" fill="#e4e4e7" font-size="12">Generation</text><g fill="#22c4ee"><rect x="20" y="96" width="16" height="28"/><rect x="44" y="80" width="16" height="44"/><rect x="68" y="60" width="16" height="64"/><rect x="92" y="50" width="16" height="74"/><rect x="116" y="66" width="16" height="58"/></g><circle cx="164" cy="104" r="16" fill="none" stroke="#5a5a64" stroke-width="4"/><path d="M164 104 l9 -8" stroke="#e4e4e7" stroke-width="3" stroke-linecap="round"/></g>
+<g transform="translate(420 240)"><rect width="190" height="100" rx="10" fill="#121216" stroke="#3a3a42"/><text x="14" y="24" fill="#e4e4e7" font-size="12">Loads</text>
+<rect x="16" y="40" width="44" height="22" rx="11" fill="#4ade80"/><circle cx="49" cy="51" r="8" fill="#0b0b0e"/>
+<rect x="74" y="40" width="44" height="22" rx="11" fill="#4ade80"/><circle cx="107" cy="51" r="8" fill="#0b0b0e"/>
+<rect x="132" y="40" width="44" height="22" rx="11" fill="#3a3a42"/><circle cx="143" cy="51" r="8" fill="#a1a1aa"/>
+<text x="14" y="86" fill="#a1a1aa" font-size="10">load control</text></g>
+
+<text x="24" y="36" fill="#a1a1aa" font-size="13">Solar / IoT</text></svg>

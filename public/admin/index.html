@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Admin | Veyonix Technologies</title>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+  <!-- Sign in -->
+  <div id="login-view" class="login" hidden>
+    <form id="login-form" class="login-card" novalidate>
+      <a href="/" class="brand-plate"><img src="/assets/img/logo-nav.png" alt="Veyonix Technologies" width="120" height="40"></a>
+      <h1>Sign in</h1>
+      <p class="muted">For Veyonix Technologies team members only.</p>
+      <label for="login-user">Username</label>
+      <input id="login-user" name="username" type="text" autocomplete="username" required>
+      <label for="login-pass">Password</label>
+      <input id="login-pass" name="password" type="password" autocomplete="current-password" required>
+      <button type="submit" class="btn btn-primary btn-block">Sign in</button>
+      <p id="login-error" class="alert alert-err" role="alert" hidden></p>
+      <a href="/" class="back-link">Back to the website</a>
+    </form>
+  </div>
+
+  <!-- Dashboard -->
+  <div id="app-view" class="app" hidden>
+    <aside class="sidebar" id="sidebar">
+      <a href="/" class="brand-plate" target="_blank" rel="noopener"><img src="/assets/img/logo-nav.png" alt="Veyonix Technologies" width="120" height="40"><span>Admin</span></a>
+      <nav id="side-nav" aria-label="Admin sections">
+        <button type="button" data-view="dashboard">Dashboard</button>
+        <span class="nav-group">Website</span>
+        <button type="button" data-view="homepage">Homepage</button>
+        <button type="button" data-view="projects">Projects</button>
+        <button type="button" data-view="about">About Us</button>
+        <button type="button" data-view="team">Team members</button>
+        <span class="nav-group">Services</span>
+        <button type="button" data-view="softwareServices">Software services</button>
+        <button type="button" data-view="hardwareServices">Hardware services</button>
+        <button type="button" data-view="tech">Technologies</button>
+        <button type="button" data-view="faqs">FAQs</button>
+        <span class="nav-group">Assistant</span>
+        <button type="button" data-view="chatbot">Chatbot knowledge</button>
+        <span class="nav-group">Business</span>
+        <button type="button" data-view="messages">Messages <span class="badge" id="unread-badge" hidden></span></button>
+        <button type="button" data-view="settings">Company information</button>
+        <button type="button" data-view="text">All page text</button>
+        <button type="button" data-view="account">Account</button>
+      </nav>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <button type="button" class="menu-btn" id="menu-btn" aria-label="Open menu" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+        <span class="who" id="who"></span>
+        <div class="topbar-actions">
+          <a href="/" class="btn btn-secondary btn-sm" target="_blank" rel="noopener">View website</a>
+          <button type="button" class="btn btn-secondary btn-sm" id="logout-btn">Sign out</button>
+        </div>
+      </header>
+      <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+      <main id="view" class="view"></main>
+    </div>
+  </div>
+
+  <script src="/admin/admin.js"></script>
+</body>
+</html>

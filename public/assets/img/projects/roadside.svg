@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" font-family="IBM Plex Mono, Consolas, monospace"><title>Smart Road Assistant: mechanics within about 6 km of a broken-down vehicle</title><rect width="640" height="400" fill="#0b0b0e"/><g stroke="#ffffff" stroke-opacity=".05"><path d="M0 50h640M0 100h640M0 150h640M0 200h640M0 250h640M0 300h640M0 350h640M80 0v400M160 0v400M240 0v400M320 0v400M400 0v400M480 0v400M560 0v400"/></g>
+<g stroke="#3a3a42" stroke-width="14" fill="none" stroke-linecap="round"><path d="M-10 250 C120 230 200 280 320 240 S520 150 650 170"/><path d="M200 -10 C230 120 260 200 320 240 S380 360 360 410"/></g>
+<g stroke="#5a5a64" stroke-width="2" stroke-dasharray="10 10" fill="none"><path d="M-10 250 C120 230 200 280 320 240 S520 150 650 170"/><path d="M200 -10 C230 120 260 200 320 240 S380 360 360 410"/></g>
+<circle cx="320" cy="215" r="150" fill="#22c4ee" fill-opacity=".05" stroke="#22c4ee" stroke-opacity=".7" stroke-width="2" stroke-dasharray="6 8"/>
+<circle cx="320" cy="215" r="80" fill="none" stroke="#ffffff" stroke-opacity=".12"/>
+<path d="M320 215 L452 143" stroke="#22c4ee" stroke-width="1.5"/>
+<rect x="392" y="150" width="62" height="24" rx="4" fill="#0b0b0e" stroke="#22c4ee" stroke-opacity=".7"/>
+<text x="423" y="167" fill="#22c4ee" font-size="13" text-anchor="middle">~6 km</text>
+<g stroke="#22c4ee" stroke-width="1.5" stroke-dasharray="3 5"><path d="M320 215 L230 150M320 215 L420 280M320 215 L250 330"/></g>
+<g transform="translate(296 196)"><rect x="0" y="8" width="48" height="20" rx="6" fill="#e4e4e7"/><path d="M8 8 l8 -10 h16 l8 10z" fill="#e4e4e7"/><circle cx="12" cy="30" r="5" fill="#0b0b0e" stroke="#e4e4e7" stroke-width="2"/><circle cx="36" cy="30" r="5" fill="#0b0b0e" stroke="#e4e4e7" stroke-width="2"/></g>
+<path d="M332 186 l7 -20 l7 20z" fill="#f59e0b"/><rect x="337.5" y="172" width="3" height="7" fill="#0b0b0e"/>
+<defs><g id="pin"><path d="M0 -54 c-14 0 -22 10 -22 21 c0 15 22 33 22 33 s22 -18 22 -33 c0 -11 -8 -21 -22 -21z" fill="#ffffff"/><path d="M-6 -28 l8 -8 m-2 -3 a6 6 0 1 0 6 6" stroke="#0b0b0e" stroke-width="3" fill="none" stroke-linecap="round"/></g></defs>
+<use href="#pin" x="230" y="150"/><use href="#pin" x="420" y="280"/><use href="#pin" x="250" y="330"/>
+<g opacity=".3"><use href="#pin" x="560" y="100"/><use href="#pin" x="80" y="370"/></g>
+<text x="24" y="36" fill="#a1a1aa" font-size="13">SORA / nearby mechanics</text></svg>

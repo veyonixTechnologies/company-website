@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" font-family="IBM Plex Mono, Consolas, monospace"><title>Weather and sunlight based automatic curtain system</title><rect width="640" height="400" fill="#0b0b0e"/><g stroke="#ffffff" stroke-opacity=".05"><path d="M0 50h640M0 100h640M0 150h640M0 200h640M0 250h640M0 300h640M0 350h640M80 0v400M160 0v400M240 0v400M320 0v400M400 0v400M480 0v400M560 0v400"/></g>
+<g transform="translate(150 60)"><rect width="300" height="300" rx="6" fill="#13233f" stroke="#a1a1aa" stroke-width="3"/>
+<circle cx="210" cy="80" r="30" fill="#f59e0b"/><g stroke="#f59e0b" stroke-width="3" stroke-linecap="round"><path d="M210 40v-12M210 132v-12M170 80h-12M262 80h-12M182 52l-8 -8M238 108l8 8M182 108l-8 8M238 52l8 -8"/></g>
+<path d="M160 170 a22 22 0 0 1 40 -12 a18 18 0 0 1 30 12 a14 14 0 0 1 -4 28 h-62 a14 14 0 0 1 -4 -28z" fill="#e4e4e7" fill-opacity=".85"/>
+<path d="M150 0 v300 M0 150 h300" stroke="#a1a1aa" stroke-width="2"/></g>
+<rect x="130" y="44" width="340" height="12" rx="6" fill="#5a5a64"/>
+<path d="M140 56 h100 c-10 40 10 80 0 120 s10 80 0 120 c-6 20 -6 30 0 64 h-100z" fill="#2a2a31" stroke="#71717a" stroke-width="1.5"/>
+<path d="M460 56 h-50 c8 40 -8 80 0 120 s-8 80 0 120 c4 20 4 30 0 64 h50z" fill="#2a2a31" stroke="#71717a" stroke-width="1.5"/>
+<g stroke="#71717a" stroke-opacity=".6"><path d="M165 60 v300M190 60 v300M215 60 v300M425 60 v300M445 60 v300"/></g>
+<path d="M252 50 h140" stroke="#22c4ee" stroke-width="2" stroke-dasharray="5 5"/><path d="M384 44 l10 6 l-10 6" fill="none" stroke="#22c4ee" stroke-width="2"/>
+<g transform="translate(500 150)"><rect width="110" height="70" rx="8" fill="#121216" stroke="#3a3a42"/><circle cx="28" cy="35" r="12" fill="#0b0b0e" stroke="#f59e0b" stroke-width="2"/><g fill="none" stroke="#22c4ee" stroke-width="2"><path d="M50 26 a12 12 0 0 1 0 18"/><path d="M60 20 a20 20 0 0 1 0 30"/></g><text x="55" y="90" fill="#a1a1aa" font-size="11" text-anchor="middle">LIGHT SENSOR</text></g>
+<g transform="translate(500 260)"><rect width="110" height="56" rx="8" fill="#121216" stroke="#3a3a42"/><circle cx="30" cy="28" r="14" fill="none" stroke="#e4e4e7" stroke-width="2"/><path d="M30 18 v10 l7 5" stroke="#e4e4e7" stroke-width="2" fill="none"/><text x="76" y="32" fill="#a1a1aa" font-size="11" text-anchor="middle">MOTOR</text></g>
+<path d="M555 230 v30" stroke="#22c4ee" stroke-width="2"/><path d="M500 288 H482 V50 h-10" stroke="#22c4ee" stroke-width="1.5" stroke-dasharray="4 4" fill="none"/>
+<text x="24" y="36" fill="#a1a1aa" font-size="13">Auto curtain / sensing</text></svg>

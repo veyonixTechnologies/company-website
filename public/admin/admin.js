@@ -1,0 +1,1057 @@
+/* Veyonix Technologies: admin panel */
+(function () {
+  'use strict';
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+  const HEADERS = { 'Content-Type': 'application/json', 'X-Requested-With': 'veyonix-admin' };
+
+  let site = null;
+  let messages = [];
+  let dirty = false;
+
+  /* ---------- helpers ---------- */
+
+  function el(tag, attrs, children) {
+    const node = document.createElement(tag);
+    if (attrs) {
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v === undefined || v === null || v === false) continue;
+        if (k === 'text') node.textContent = v;
+        else if (k === 'className') node.className = v;
+        else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+        else if (k === 'value') node.value = v;
+        else node.setAttribute(k, v === true ? '' : v);
+      }
+    }
+    (children || []).forEach((c) => c && node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c));
+    return node;
+  }
+
+  const ICONS = {
+    up: 'M12 19V5M5 12l7-7 7 7',
+    down: 'M12 5v14M19 12l-7 7-7-7',
+    edit: 'M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4',
+    trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
+  };
+  function icon(name) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    const p = document.createElementNS(ns, 'path');
+    p.setAttribute('d', ICONS[name]);
+    svg.appendChild(p);
+    return svg;
+  }
+  function iconBtn(name, label, onclick, disabled) {
+    const b = el('button', { type: 'button', className: 'icon-btn', 'aria-label': label, title: label, onclick, disabled });
+    b.appendChild(icon(name));
+    return b;
+  }
+
+  async function api(method, url, body) {
+    let res;
+    try {
+      res = await fetch(url, {
+        method,
+        headers: HEADERS,
+        credentials: 'same-origin',
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    } catch (_) {
+      throw new Error('Could not reach the server. Check your connection and try again.');
+    }
+    let data = null;
+    try { data = await res.json(); } catch (_) { /* no body */ }
+    if (res.status === 401 && url !== '/api/auth/login') {
+      showLogin();
+      throw new Error('Your session has ended. Please sign in again.');
+    }
+    if (!res.ok) throw new Error((data && data.error) || `Request failed (${res.status}).`);
+    return data;
+  }
+
+  let toastTimer;
+  function toast(msg, isError) {
+    const t = $('#toast');
+    t.textContent = msg;
+    t.className = 'toast' + (isError ? ' err' : '');
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.hidden = true; }, isError ? 6000 : 2800);
+  }
+
+  async function withBusy(button, fn) {
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Saving...';
+    try { await fn(); } catch (err) { toast(err.message, true); } finally {
+      button.disabled = false;
+      button.textContent = label;
+    }
+  }
+
+  function initials(name) {
+    return String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
+  }
+
+  function viewHead(title, text, action) {
+    return el('div', { className: 'view-head' }, [
+      el('div', null, [el('h1', { text: title }), text ? el('p', { text }) : null]),
+      action || null,
+    ]);
+  }
+
+  /* ---------- sign in / out ---------- */
+
+  function showLogin() {
+    $('#app-view').hidden = true;
+    $('#login-view').hidden = false;
+    $('#login-error').hidden = true;
+    $('#login-user').focus();
+  }
+
+  $('#login-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const err = $('#login-error');
+    err.hidden = true;
+    const username = $('#login-user').value.trim();
+    const password = $('#login-pass').value;
+    if (!username || !password) {
+      err.textContent = 'Enter your username and password.';
+      err.hidden = false;
+      return;
+    }
+    const btn = $('button[type="submit"]', e.target);
+    btn.disabled = true;
+    try {
+      const data = await api('POST', '/api/auth/login', { username, password });
+      $('#login-pass').value = '';
+      await startApp(data.username);
+    } catch (ex) {
+      err.textContent = ex.message;
+      err.hidden = false;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('#logout-btn').addEventListener('click', async () => {
+    if (dirty && !confirm('You have unsaved changes. Sign out anyway?')) return;
+    try { await api('POST', '/api/auth/logout'); } catch (_) { /* ignore */ }
+    dirty = false;
+    site = null;
+    $('#view').textContent = '';
+    showLogin();
+  });
+
+  async function startApp(username) {
+    $('#who').textContent = 'Signed in as ' + username;
+    $('#login-view').hidden = true;
+    $('#app-view').hidden = false;
+    await Promise.all([loadSite(), loadMessages()]);
+    render();
+  }
+
+  async function loadSite() { site = await api('GET', '/api/admin/content'); }
+  async function loadMessages() {
+    messages = await api('GET', '/api/admin/messages');
+    updateBadge();
+  }
+  function updateBadge() {
+    const n = messages.filter((m) => !m.read).length;
+    const b = $('#unread-badge');
+    b.textContent = n;
+    b.hidden = n === 0;
+  }
+
+  /* ---------- navigation ---------- */
+
+  $$('#side-nav button').forEach((b) => b.addEventListener('click', () => {
+    const view = b.getAttribute('data-view');
+    if (view === currentView()) { document.body.classList.remove('side-open'); return; }
+    if (dirty && !confirm('You have unsaved changes. Leave this section without saving?')) return;
+    dirty = false;
+    document.body.classList.remove('side-open');
+    location.hash = view;
+  }));
+
+  $('#menu-btn').addEventListener('click', () => {
+    const open = document.body.classList.toggle('side-open');
+    $('#menu-btn').setAttribute('aria-expanded', String(open));
+  });
+
+  window.addEventListener('hashchange', () => { if (site) render(); });
+  window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+  function currentView() { return location.hash.slice(1) || 'dashboard'; }
+
+  function render() {
+    const view = currentView();
+    $$('#side-nav button').forEach((b) => b.classList.toggle('active', b.getAttribute('data-view') === view));
+    const host = $('#view');
+    host.textContent = '';
+    dirty = false;
+    window.scrollTo(0, 0);
+    if (view === 'dashboard') return renderDashboard(host);
+    if (view === 'homepage') return renderHomepage(host);
+    if (view === 'about') return renderAbout(host);
+    if (view === 'chatbot') return renderChatbot(host);
+    if (COLLECTIONS[view] && view !== 'chatKnowledge') return renderCollection(view, host);
+    if (view === 'tech') return renderTech(host);
+    if (view === 'text') return renderText(host);
+    if (view === 'messages') return renderMessages(host);
+    if (view === 'settings') return renderSettings(host);
+    if (view === 'account') return renderAccount(host);
+    location.hash = 'dashboard';
+  }
+
+  /* Save company settings: always sends the full settings object with the changed values. */
+  async function saveSettings(patch) {
+    site.settings = await api('PUT', '/api/admin/settings', Object.assign({}, site.settings, patch));
+    return site.settings;
+  }
+
+  const illustrationSrc = (p) => '/assets/img/projects/' + (p.illustration || (p.category === 'hardware' ? 'hardware' : 'software')) + '.svg';
+
+  /* ---------- image upload fields ---------- */
+
+  let uploading = 0;
+
+  function readAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Could not read the image.'));
+      reader.onload = () => resolve(reader.result);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  /* Shrink large images before uploading: at most 1920 pixels on the longest side,
+     saved as WebP (or JPEG where WebP is not supported). Small images are uploaded as they are. */
+  const MAX_SIDE = 1920;
+  async function compressImage(file) {
+    const original = await readAsDataUrl(file);
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error('"' + file.name + '" could not be opened as an image.'));
+      i.src = original;
+    });
+    const big = Math.max(img.naturalWidth, img.naturalHeight) > MAX_SIDE;
+    if (!big && file.size <= 600 * 1024) return original;
+    const scale = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.naturalWidth * scale);
+    canvas.height = Math.round(img.naturalHeight * scale);
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    let out = canvas.toDataURL('image/webp', 0.85);
+    if (!out.startsWith('data:image/webp')) out = canvas.toDataURL('image/jpeg', 0.85);
+    return out.length < original.length ? out : original;
+  }
+
+  async function readAndUpload(file) {
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error('Please choose a JPG, PNG or WebP image.');
+    if (file.size > 25 * 1024 * 1024) throw new Error('"' + file.name + '" is larger than 25 MB. Please choose a smaller image.');
+    uploading += 1;
+    try {
+      const dataUrl = await compressImage(file);
+      if (dataUrl.length * 0.75 > 5 * 1024 * 1024) throw new Error('"' + file.name + '" is still larger than 5 MB after compression. Please choose a smaller image.');
+      return (await api('POST', '/api/admin/upload', { dataUrl })).url;
+    } finally {
+      uploading -= 1;
+    }
+  }
+
+  /* One image with preview, upload and remove. */
+  function imageField(id, value, onChange) {
+    let current = value || '';
+    const preview = el('div', { className: 'image-preview' });
+    const file = el('input', { type: 'file', id, accept: 'image/jpeg,image/png,image/webp' });
+    const removeBtn = el('button', { type: 'button', className: 'btn btn-secondary btn-sm', text: 'Remove image' });
+    const draw = () => {
+      preview.textContent = '';
+      if (current) preview.appendChild(el('img', { src: current, alt: '' }));
+      else preview.textContent = 'No image';
+      removeBtn.hidden = !current;
+    };
+    removeBtn.addEventListener('click', () => { current = ''; file.value = ''; draw(); if (onChange) onChange(current); });
+    file.addEventListener('change', async () => {
+      const chosen = file.files && file.files[0];
+      if (!chosen) return;
+      preview.textContent = 'Uploading...';
+      try { current = await readAndUpload(chosen); if (onChange) onChange(current); } catch (err) { toast(err.message, true); }
+      file.value = '';
+      draw();
+    });
+    draw();
+    return { node: el('div', { className: 'image-field' }, [preview, file, removeBtn]), get: () => current };
+  }
+
+  /* Several images (screenshots) with upload, reorder and remove. */
+  function galleryField(id, value, max, onChange) {
+    let items = Array.isArray(value) ? value.slice() : [];
+    const grid = el('div', { className: 'gallery-edit' });
+    const file = el('input', { type: 'file', id, accept: 'image/jpeg,image/png,image/webp', multiple: true });
+    const status = el('span', { className: 'hint' });
+    const draw = () => {
+      grid.textContent = '';
+      items.forEach((src, i) => {
+        grid.appendChild(el('div', { className: 'gallery-item' }, [
+          el('img', { src, alt: 'Screenshot ' + (i + 1) }),
+          el('div', { className: 'gallery-tools' }, [
+            iconBtn('up', 'Move earlier', () => { [items[i - 1], items[i]] = [items[i], items[i - 1]]; draw(); onChange(); }, i === 0),
+            iconBtn('trash', 'Remove screenshot', () => { items.splice(i, 1); draw(); onChange(); }),
+          ]),
+        ]));
+      });
+      status.textContent = items.length + ' of ' + max + ' screenshots';
+      file.disabled = items.length >= max;
+    };
+    file.addEventListener('change', async () => {
+      const files = Array.from(file.files || []).slice(0, max - items.length);
+      file.value = '';
+      for (const f of files) {
+        status.textContent = 'Uploading ' + f.name + '...';
+        try { items.push(await readAndUpload(f)); onChange(); } catch (err) { toast(err.message, true); }
+      }
+      draw();
+    });
+    draw();
+    return { node: el('div', null, [grid, el('div', { className: 'image-field' }, [file, status])]), get: () => items.slice() };
+  }
+
+  /* ---------- dashboard ---------- */
+
+  function renderDashboard(host) {
+    const projects = site.projects;
+    const published = projects.filter((p) => p.published !== false);
+    const unread = messages.filter((m) => !m.read).length;
+    const internships = messages.filter((m) => m.type === 'internship').length;
+    host.appendChild(viewHead('Dashboard', 'An overview of your website. Changes you make in any section appear on the website straight away.'));
+    const tile = (num, label, view) => el('button', { type: 'button', className: 'tile', onclick: () => { location.hash = view; } }, [
+      el('strong', { text: String(num) }), el('span', { text: label }),
+    ]);
+    host.appendChild(el('div', { className: 'tiles' }, [
+      tile(published.length + ' / ' + projects.length, 'Projects published', 'projects'),
+      tile(published.filter((p) => p.category !== 'hardware').length, 'Software projects', 'projects'),
+      tile(published.filter((p) => p.category !== 'software').length, 'Hardware projects', 'projects'),
+      tile(projects.filter((p) => p.featured && p.published !== false).length, 'Featured on homepage', 'homepage'),
+      tile(unread, 'Unread messages', 'messages'),
+      tile(internships, 'Internship applications', 'messages'),
+      tile(site.team.length, 'Team members', 'team'),
+      tile(site.chatKnowledge.length, 'Chatbot answers', 'chatbot'),
+    ]));
+    host.appendChild(el('div', { className: 'panel' }, [
+      el('h2', { text: 'Chatbot' }),
+      el('p', { className: 'muted', text: site.aiEnabled
+        ? 'AI answers are on. The assistant uses Claude with your knowledge base, projects and services.'
+        : 'The assistant answers from your knowledge base, projects and services. AI answers are off (no ANTHROPIC_API_KEY on the server).' }),
+      el('a', { className: 'btn btn-secondary btn-sm', href: '#chatbot', text: 'Manage chatbot knowledge' }),
+    ]));
+  }
+
+  /* ---------- homepage ---------- */
+
+  function renderHomepage(host) {
+    host.appendChild(viewHead('Homepage', 'The homepage image, featured projects and homepage text. Project statistics are counted automatically from your published projects.'));
+
+    // Image
+    const imgPanel = el('div', { className: 'panel' }, [el('h2', { text: 'Homepage image' }),
+      el('p', { className: 'muted', text: 'Optional. Replaces the code and circuit illustration next to the main heading. A landscape image around 1200 x 900 pixels works well.' })]);
+    const hero = imageField('home-hero', site.settings.heroImage, async (url) => {
+      try { await saveSettings({ heroImage: url }); toast(url ? 'Homepage image saved.' : 'Homepage image removed.'); } catch (err) { toast(err.message, true); }
+    });
+    imgPanel.appendChild(hero.node);
+    host.appendChild(imgPanel);
+
+    // Statistics
+    const published = site.projects.filter((p) => p.published !== false);
+    host.appendChild(el('div', { className: 'panel' }, [
+      el('h2', { text: 'Project statistics' }),
+      el('p', { className: 'muted', text: 'Shown in the "What we have built" section. To change them, add, remove, publish or unpublish projects. The fourth statistic is text you can edit below.' }),
+      el('div', { className: 'tiles' }, [
+        el('div', { className: 'tile' }, [el('strong', { text: String(published.length) }), el('span', { text: 'Total projects' })]),
+        el('div', { className: 'tile' }, [el('strong', { text: String(published.filter((p) => p.category !== 'hardware').length) }), el('span', { text: 'Software projects' })]),
+        el('div', { className: 'tile' }, [el('strong', { text: String(published.filter((p) => p.category !== 'software').length) }), el('span', { text: 'Hardware projects' })]),
+      ]),
+    ]));
+
+    // Featured projects
+    const featPanel = el('div', { className: 'panel' }, [el('h2', { text: 'Featured projects' }),
+      el('p', { className: 'muted', text: 'Up to three featured projects are shown on the homepage. Only published projects appear.' })]);
+    const list = el('div', { className: 'check-list' });
+    site.projects.forEach((p) => {
+      const box = el('input', { type: 'checkbox', id: 'feat-' + p.id });
+      box.checked = !!p.featured;
+      box.addEventListener('change', async () => {
+        if (box.checked && site.projects.filter((x) => x.featured).length >= 3) {
+          toast('Only three projects can be featured. Untick another project first.', true);
+          box.checked = false;
+          return;
+        }
+        box.disabled = true;
+        try {
+          const updated = await api('PUT', '/api/admin/c/projects/' + encodeURIComponent(p.id), Object.assign({}, p, { featured: box.checked }));
+          site.projects = site.projects.map((x) => (x.id === p.id ? updated : x));
+          Object.assign(p, updated);
+          toast(box.checked ? 'Project featured on the homepage.' : 'Project removed from the homepage.');
+        } catch (err) { box.checked = !box.checked; toast(err.message, true); } finally { box.disabled = false; }
+      });
+      list.appendChild(el('label', { for: 'feat-' + p.id, className: 'check-row' }, [box, el('span', { text: p.title }),
+        p.published === false ? el('em', { text: 'Not published' }) : null]));
+    });
+    featPanel.appendChild(list);
+    host.appendChild(featPanel);
+
+    const textHost = el('div');
+    host.appendChild(textHost);
+    renderText(textHost, 'index', 'Homepage text', 'Headings, introduction, What we do descriptions and other homepage text.');
+  }
+
+  /* ---------- about us ---------- */
+
+  function renderAbout(host) {
+    const intro = el('div', { className: 'panel' }, [
+      el('p', { className: 'muted', text: 'Company introduction, mission, vision and company facts. Team members are managed separately.' }),
+      el('a', { className: 'btn btn-secondary btn-sm', href: '#team', text: 'Manage team members' }),
+    ]);
+    const textHost = el('div');
+    host.appendChild(viewHead('About Us', null));
+    host.appendChild(intro);
+    host.appendChild(textHost);
+    renderText(textHost, 'about', null, null);
+  }
+
+  /* ---------- chatbot ---------- */
+
+  function renderChatbot(host) {
+    const c = site.chatbot;
+    host.appendChild(viewHead('Chatbot knowledge', 'Control what VEYONIX AI ASSISTANT says. Project, service and contact answers come automatically from those sections, so you only need to add other topics here.'));
+
+    host.appendChild(el('div', { className: 'panel' }, [
+      el('h2', { text: 'How the assistant answers' }),
+      el('p', { className: 'muted', text: site.aiEnabled
+        ? 'AI answers are ON. Claude writes each reply using only your knowledge base, projects, services and contact details. If the AI service is unavailable, the assistant falls back to matching answers.'
+        : 'AI answers are OFF, so the assistant picks the best matching answer from your knowledge base, projects, services and contact details. To turn on AI answers, set ANTHROPIC_API_KEY on the server (see README).' }),
+    ]));
+
+    // Settings
+    const form = el('form', { className: 'panel', novalidate: true });
+    const name = el('input', { id: 'cb-name', type: 'text', value: c.name, maxlength: '60' });
+    const welcome = el('textarea', { id: 'cb-welcome', value: c.welcome, rows: '3', maxlength: '600' });
+    const suggestions = el('textarea', { id: 'cb-sugg', value: (c.suggestions || []).join('\n'), rows: '4' });
+    const enabled = el('input', { id: 'cb-enabled', type: 'checkbox' });
+    enabled.checked = c.enabled !== false;
+    form.appendChild(el('h2', { text: 'Assistant settings' }));
+    form.appendChild(el('div', { className: 'form-grid' }, [
+      el('div', { className: 'f' }, [el('label', { for: 'cb-name', text: 'Assistant name' }), name]),
+      el('div', { className: 'f check' }, [el('label', { for: 'cb-enabled' }, [enabled, ' Show the chat assistant on the website'])]),
+      el('div', { className: 'f full' }, [el('label', { for: 'cb-welcome', text: 'Welcome message' }), welcome]),
+      el('div', { className: 'f full' }, [el('label', { for: 'cb-sugg', text: 'Suggested questions' }), suggestions, el('div', { className: 'hint', text: 'One per line, up to six. Shown as buttons when the chat opens.' })]),
+    ]));
+    const save = el('button', { type: 'submit', className: 'btn btn-primary', text: 'Save settings' });
+    form.appendChild(el('div', { className: 'form-actions' }, [save]));
+    form.addEventListener('input', () => { dirty = true; });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      withBusy(save, async () => {
+        site.chatbot = await api('PUT', '/api/admin/chatbot', {
+          name: name.value, welcome: welcome.value, enabled: enabled.checked,
+          suggestions: suggestions.value.split('\n').map((s) => s.trim()).filter(Boolean),
+        });
+        dirty = false;
+        toast('Chatbot settings saved.');
+      });
+    });
+    host.appendChild(form);
+
+    // Test
+    const q = el('input', { id: 'cb-test', type: 'text', placeholder: 'Ask a question, for example: What is GHOST?' });
+    const out = el('div', { className: 'chat-test-out' });
+    const ask = el('button', { type: 'submit', className: 'btn btn-secondary', text: 'Ask' });
+    const test = el('form', { className: 'panel' }, [
+      el('h2', { text: 'Test the assistant' }),
+      el('div', { className: 'chat-test' }, [q, ask]),
+      out,
+    ]);
+    test.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!q.value.trim()) return;
+      ask.disabled = true;
+      out.textContent = 'Thinking...';
+      try {
+        const res = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: q.value, history: [] }) });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'No answer.');
+        out.textContent = '';
+        out.appendChild(el('p', { className: 'chat-test-reply', text: data.reply }));
+        if (data.actions && data.actions.length) out.appendChild(el('p', { className: 'hint', text: 'Buttons: ' + data.actions.map((a) => a.label).join(', ') }));
+        out.appendChild(el('p', { className: 'hint', text: data.mode === 'ai' ? 'Answered by AI.' : 'Answered from matching.' }));
+      } catch (err) { out.textContent = err.message; } finally { ask.disabled = false; }
+    });
+    host.appendChild(test);
+
+    const kbHost = el('div', { className: 'subsection' });
+    host.appendChild(kbHost);
+    renderCollection('chatKnowledge', kbHost);
+  }
+
+  /* ---------- collections ---------- */
+
+  const CATEGORY = { software: 'Software', hardware: 'Hardware', both: 'Software and hardware' };
+  const STATUS = { developed: 'Developed', 'in-development': 'In development', prototype: 'Prototype' };
+
+  const COLLECTIONS = {
+    projects: {
+      title: 'Projects', singular: 'project',
+      intro: 'All published projects appear on the Projects page in this order, and each has its own details page. Featured projects also appear on the homepage. Use the arrows to change the order.',
+      fields: [
+        { key: 'title', label: 'Project name', required: true, full: true },
+        { key: 'published', label: 'Published (visible on the website)', type: 'checkbox', default: true },
+        { key: 'featured', label: 'Featured on the homepage', type: 'checkbox' },
+        { key: 'category', label: 'Category', type: 'select', options: [['software', 'Software'], ['hardware', 'Hardware'], ['both', 'Software and hardware']] },
+        { key: 'status', label: 'Development status', type: 'select', options: [['developed', 'Developed'], ['in-development', 'In development'], ['prototype', 'Prototype']] },
+        { key: 'summary', label: 'Short introduction', type: 'textarea', full: true, hint: 'One or two lines shown on the project card.' },
+        { key: 'problem', label: 'Problem statement', type: 'textarea', full: true, hint: 'The problem this project solves. Leave empty to hide this section.' },
+        { key: 'objectives', label: 'Objectives', type: 'list', full: true, hint: 'One objective per line. Leave empty to hide this section.' },
+        { key: 'overview', label: 'Project description', type: 'textarea', full: true, rows: 7, hint: 'The full introduction shown on the project details page.' },
+        { key: 'features', label: 'Features', type: 'list', full: true, hint: 'One feature per line.' },
+        { key: 'techCategory', label: 'Technology category', full: true, hint: 'For example: IoT / Renewable Energy / Embedded Systems' },
+        { key: 'tags', label: 'Technologies used (optional)', type: 'tags', full: true, hint: 'Separate with commas, for example: ESP32, Firebase, React. Only list what the project really uses.' },
+        { key: 'image', label: 'Cover image (project preview)', type: 'image', full: true, hint: 'A real screenshot or photo. It replaces the illustration on the card and the details page. 16:10 works best.' },
+        { key: 'illustration', label: 'Illustration (used when there is no cover image)', type: 'select', options: [['', 'Automatic (by category)'], ['roadside', 'Roadside assistance map'], ['agri', 'Farm to customer'], ['mill', 'Mill and employee records'], ['solar', 'Solar monitoring'], ['curtain', 'Weather and sunlight curtain'], ['curtain-basic', 'Motorised curtain'], ['mesh', 'Offline devices'], ['software', 'General software'], ['hardware', 'General hardware']] },
+        { key: 'preview', label: 'Preview caption (optional)', full: true, hint: 'Short text shown under the preview image on the details page.' },
+        { key: 'screenshots', label: 'Screenshots', type: 'gallery', max: 12, full: true, hint: 'Real screenshots or photos only, up to 12. Visitors can open them full size.' },
+        { key: 'link', label: 'Demo or project link (optional)', type: 'url', full: true, hint: 'Only a real, working address starting with https://. A "View demo" button appears when this is filled in.' },
+        { key: 'slug', label: 'Page address (optional)', full: true, hint: 'The end of the project page address, for example "form-linkx". Leave empty to create it from the name.' },
+        { key: 'keywords', label: 'Chatbot keywords (optional)', type: 'tags', full: true, hint: 'Words visitors might use for this project, separated by commas. Helps the assistant recognise questions about it.' },
+      ],
+      rowTitle: (i) => i.title,
+      rowMeta: (i) => [CATEGORY[i.category], STATUS[i.status] || '', i.published === false ? 'Not published' : 'Published', i.featured ? 'Featured' : ''].filter(Boolean).join(' | '),
+      thumb: (i) => i.image || illustrationSrc(i),
+    },
+    chatKnowledge: {
+      title: 'Knowledge base', singular: 'answer',
+      intro: 'Questions the assistant can answer, such as company history, founder and CEO details, internships and common customer questions. The assistant matches visitor questions to the keywords.',
+      fields: [
+        { key: 'topic', label: 'Topic', required: true, full: true, hint: 'For example: Founder' },
+        { key: 'keywords', label: 'Keywords', type: 'tags', required: true, full: true, hint: 'Words and phrases visitors might use, separated by commas. For example: founder, founded by, who started' },
+        { key: 'answer', label: 'Answer', type: 'textarea', required: true, full: true, rows: 5, hint: 'Only facts you are happy to publish. Keep it short.' },
+        { key: 'showContact', label: 'Show Email, WhatsApp and enquiry buttons with this answer', type: 'checkbox', full: true },
+        { key: 'link', label: 'Link (optional)', full: true, hint: 'A page on this site such as /internship.html, or a full https:// address. Shown as a "Learn more" button.' },
+      ],
+      rowTitle: (i) => i.topic,
+      rowMeta: (i) => i.answer,
+    },
+    team: {
+      title: 'Team members', singular: 'team member',
+      intro: 'Team members appear on the About Us page in the order shown here, and the chat assistant can answer questions about them. Use "Add team member" to add more people.',
+      fields: [
+        { key: 'name', label: 'Full name', required: true },
+        { key: 'role', label: 'Role', hint: 'For example: Software Engineer' },
+        { key: 'bio', label: 'Short bio', type: 'textarea', full: true, hint: 'Two or three sentences about their work and skills.' },
+        { key: 'photo', label: 'Photo', type: 'image', full: true, hint: 'A square photo with the face near the centre looks best.' },
+        { key: 'linkedin', label: 'LinkedIn profile (optional)', type: 'url', hint: 'For example: https://www.linkedin.com/in/username' },
+        { key: 'instagram', label: 'Instagram profile (optional)', type: 'url', hint: 'For example: https://www.instagram.com/username' },
+        { key: 'github', label: 'GitHub profile (optional)', type: 'url' },
+      ],
+      rowTitle: (i) => i.name,
+      rowMeta: (i) => i.role || '',
+      thumb: (i) => i.photo,
+      round: true,
+    },
+    softwareServices: {
+      title: 'Software services', singular: 'software service',
+      intro: 'Shown on the Software page and in the list on the Home page.',
+      fields: [
+        { key: 'title', label: 'Service name', required: true },
+        { key: 'description', label: 'Description', type: 'textarea', full: true },
+      ],
+      rowTitle: (i) => i.title, rowMeta: (i) => i.description || '',
+    },
+    hardwareServices: {
+      title: 'Hardware services', singular: 'hardware service',
+      intro: 'Shown on the Hardware page and in the list on the Home page.',
+      fields: [
+        { key: 'title', label: 'Service name', required: true },
+        { key: 'description', label: 'Description', type: 'textarea', full: true },
+      ],
+      rowTitle: (i) => i.title, rowMeta: (i) => i.description || '',
+    },
+    faqs: {
+      title: 'FAQs', singular: 'question',
+      intro: 'Frequently asked questions shown on the Book a Service page. If the list is empty, the section is hidden.',
+      fields: [
+        { key: 'question', label: 'Question', required: true, full: true },
+        { key: 'answer', label: 'Answer', type: 'textarea', required: true, full: true },
+      ],
+      rowTitle: (i) => i.question, rowMeta: (i) => i.answer,
+    },
+  };
+
+  function renderCollection(name, host) {
+    const cfg = COLLECTIONS[name];
+    const formHost = el('div');
+    const listHost = el('div', { className: 'list' });
+    host.appendChild(viewHead(cfg.title, cfg.intro,
+      el('button', { type: 'button', className: 'btn btn-primary', text: 'Add ' + cfg.singular, onclick: () => openForm(null) })));
+    host.appendChild(formHost);
+    host.appendChild(listHost);
+
+    function drawList() {
+      const items = site[name];
+      listHost.textContent = '';
+      if (!items.length) {
+        listHost.appendChild(el('div', { className: 'empty-state', text: `No ${cfg.title.toLowerCase()} yet. Use "Add ${cfg.singular}" to add the first one.` }));
+        return;
+      }
+      items.forEach((item, idx) => {
+        let thumb = null;
+        if (cfg.thumb) {
+          thumb = el('div', { className: 'thumb' + (cfg.round ? ' round' : '') });
+          const src = cfg.thumb(item);
+          if (src) thumb.appendChild(el('img', { src, alt: '' }));
+          else thumb.textContent = initials(cfg.rowTitle(item));
+        }
+        listHost.appendChild(el('div', { className: 'row' }, [
+          thumb,
+          el('div', { className: 'row-main' }, [
+            el('div', { className: 'row-title', text: cfg.rowTitle(item) }),
+            el('div', { className: 'row-meta', text: cfg.rowMeta(item) }),
+          ]),
+          el('div', { className: 'row-actions' }, [
+            iconBtn('up', 'Move up', () => move(idx, -1), idx === 0),
+            iconBtn('down', 'Move down', () => move(idx, 1), idx === items.length - 1),
+            iconBtn('edit', 'Edit', () => openForm(item)),
+            iconBtn('trash', 'Delete', () => remove(item)),
+          ]),
+        ]));
+      });
+    }
+
+    async function move(idx, dir) {
+      const ids = site[name].map((i) => i.id);
+      const [moved] = ids.splice(idx, 1);
+      ids.splice(idx + dir, 0, moved);
+      try {
+        site[name] = await api('PUT', `/api/admin/c/${name}/order`, { ids });
+        drawList();
+      } catch (err) { toast(err.message, true); }
+    }
+
+    async function remove(item) {
+      if (!confirm(`Delete "${cfg.rowTitle(item)}"? This cannot be undone.`)) return;
+      try {
+        await api('DELETE', `/api/admin/c/${name}/${encodeURIComponent(item.id)}`);
+        site[name] = site[name].filter((i) => i.id !== item.id);
+        formHost.textContent = '';
+        dirty = false;
+        drawList();
+        toast('Deleted.');
+      } catch (err) { toast(err.message, true); }
+    }
+
+    function openForm(item) {
+      if (dirty && !confirm('Discard the changes you have not saved?')) return;
+      formHost.textContent = '';
+      const form = el('form', { className: 'panel', novalidate: true });
+      form.appendChild(el('h2', { text: item ? 'Edit ' + cfg.singular : 'Add ' + cfg.singular }));
+      const grid = el('div', { className: 'form-grid' });
+      const getters = {};
+
+      cfg.fields.forEach((f) => {
+        const id = 'f-' + name + '-' + f.key;
+        const wrap = el('div', { className: 'f' + (f.full ? ' full' : '') });
+        wrap.appendChild(el('label', { for: id }, [f.label, f.required ? el('span', { className: 'req', text: ' *' }) : null]));
+        const value = item ? item[f.key] : (f.default !== undefined ? f.default : '');
+
+        if (f.type === 'image') {
+          const field = imageField(id, value, () => { dirty = true; });
+          wrap.appendChild(field.node);
+          getters[f.key] = field.get;
+        } else if (f.type === 'gallery') {
+          const field = galleryField(id, value, f.max || 12, () => { dirty = true; });
+          wrap.appendChild(field.node);
+          getters[f.key] = field.get;
+        } else if (f.type === 'select') {
+          const sel = el('select', { id }, f.options.map(([v, l]) => el('option', { value: v, text: l })));
+          sel.value = value || f.options[0][0];
+          wrap.appendChild(sel);
+          getters[f.key] = () => sel.value;
+        } else if (f.type === 'textarea' || f.type === 'list') {
+          const text = f.type === 'list' ? (value || []).join('\n') : value || '';
+          const ta = el('textarea', { id, value: text, rows: f.rows || (f.type === 'list' ? '8' : null) });
+          wrap.appendChild(ta);
+          getters[f.key] = () => (f.type === 'list' ? ta.value.split('\n').map((s) => s.trim()).filter(Boolean) : ta.value);
+        } else if (f.type === 'checkbox') {
+          wrap.textContent = '';
+          wrap.classList.add('check');
+          const box = el('input', { id, type: 'checkbox' });
+          box.checked = value === true;
+          wrap.appendChild(el('label', { for: id }, [box, ' ' + f.label]));
+          getters[f.key] = () => box.checked;
+        } else {
+          const input = el('input', {
+            id,
+            type: f.type === 'url' ? 'url' : 'text',
+            value: f.type === 'tags' ? (value || []).join(', ') : value || '',
+            placeholder: f.type === 'url' ? 'https://' : null,
+          });
+          wrap.appendChild(input);
+          getters[f.key] = () => (f.type === 'tags' ? input.value.split(',').map((s) => s.trim()).filter(Boolean) : input.value);
+        }
+        if (f.hint) wrap.appendChild(el('div', { className: 'hint', text: f.hint }));
+        grid.appendChild(wrap);
+      });
+
+      form.appendChild(grid);
+      const save = el('button', { type: 'submit', className: 'btn btn-primary', text: item ? 'Save changes' : 'Add ' + cfg.singular });
+      const cancel = el('button', {
+        type: 'button', className: 'btn btn-secondary', text: 'Cancel',
+        onclick: () => {
+          if (dirty && !confirm('Discard the changes you have not saved?')) return;
+          dirty = false;
+          formHost.textContent = '';
+        },
+      });
+      form.appendChild(el('div', { className: 'form-actions' }, [save, cancel]));
+      form.addEventListener('input', () => { dirty = true; });
+
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (uploading) { toast('Please wait for the image to finish uploading.', true); return; }
+        const body = {};
+        for (const f of cfg.fields) body[f.key] = getters[f.key]();
+        const missing = cfg.fields.find((f) => f.required && !String(body[f.key] || '').trim());
+        if (missing) { toast(missing.label + ' is required.', true); return; }
+        withBusy(save, async () => {
+          if (item) {
+            const updated = await api('PUT', `/api/admin/c/${name}/${encodeURIComponent(item.id)}`, body);
+            site[name] = site[name].map((i) => (i.id === item.id ? updated : i));
+          } else {
+            const created = await api('POST', `/api/admin/c/${name}`, body);
+            if (name === 'projects') site[name].unshift(created);
+            else site[name].push(created);
+          }
+          dirty = false;
+          formHost.textContent = '';
+          drawList();
+          toast('Saved. The website is updated.');
+        });
+      });
+
+      formHost.appendChild(form);
+      const first = $('input, textarea, select', form);
+      if (first) first.focus();
+      form.scrollIntoView({ block: 'start' });
+    }
+
+    drawList();
+  }
+
+  /* ---------- tools and technologies ---------- */
+
+  function renderTech(host) {
+    host.appendChild(viewHead('Tools and technologies', 'Shown on the Software and Hardware pages. Write one item per line.'));
+    const form = el('form', { className: 'panel' });
+    const sw = el('textarea', { id: 't-sw', value: site.softwareTech.join('\n'), rows: '12' });
+    const hw = el('textarea', { id: 't-hw', value: site.hardwareTech.join('\n'), rows: '12' });
+    form.appendChild(el('div', { className: 'form-grid' }, [
+      el('div', { className: 'f' }, [el('label', { for: 't-sw', text: 'Software page' }), sw]),
+      el('div', { className: 'f' }, [el('label', { for: 't-hw', text: 'Hardware page' }), hw]),
+    ]));
+    const save = el('button', { type: 'submit', className: 'btn btn-primary', text: 'Save' });
+    form.appendChild(el('div', { className: 'form-actions' }, [save]));
+    form.addEventListener('input', () => { dirty = true; });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const lines = (t) => t.value.split('\n').map((s) => s.trim()).filter(Boolean);
+      withBusy(save, async () => {
+        const res = await api('PUT', '/api/admin/lists', { softwareTech: lines(sw), hardwareTech: lines(hw) });
+        site.softwareTech = res.softwareTech;
+        site.hardwareTech = res.hardwareTech;
+        dirty = false;
+        toast('Saved. The website is updated.');
+      });
+    });
+    host.appendChild(form);
+  }
+
+  /* ---------- page text ---------- */
+
+  const PAGES = [
+    ['index', 'Home'], ['about', 'About Us'], ['projects', 'Projects'], ['services', 'Services'],
+    ['internship', 'Internship'], ['contact', 'Contact'], ['book', 'Book a Service'], ['privacy', 'Privacy Policy'], ['terms', 'Terms and Conditions'],
+  ];
+
+  /* Edit page text. With fixedPage set, edits just that page (used by Homepage and About Us). */
+  function renderText(host, fixedPage, title, intro) {
+    const select = el('select', { id: 'page-select' }, PAGES.map(([v, l]) => el('option', { value: v, text: l })));
+    if (fixedPage) {
+      select.value = fixedPage;
+      if (title) host.appendChild(el('h2', { className: 'section-title', text: title }));
+      if (intro) host.appendChild(el('p', { className: 'muted', text: intro + ' To go back to the original wording, empty a field and save.' }));
+    } else {
+      host.appendChild(viewHead('All page text', 'Edit the headings and paragraphs on every page. To go back to the original wording, empty the field and save.'));
+      host.appendChild(el('div', { className: 'panel' }, [
+        el('div', { className: 'f', style: 'max-width:320px' }, [el('label', { for: 'page-select', text: 'Page' }), select]),
+      ]));
+    }
+    const formHost = el('div');
+    host.appendChild(formHost);
+
+    let lastPage = select.value;
+    select.addEventListener('change', () => {
+      if (dirty && !confirm('You have unsaved changes on this page. Switch anyway?')) { select.value = lastPage; return; }
+      dirty = false;
+      lastPage = select.value;
+      load(select.value);
+    });
+
+    async function load(page) {
+      formHost.textContent = '';
+      formHost.appendChild(el('p', { className: 'muted', text: 'Loading...' }));
+      let doc;
+      try {
+        const res = await fetch('/' + page + '.html', { cache: 'no-store' });
+        if (!res.ok) throw new Error();
+        doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+      } catch (_) {
+        formHost.textContent = '';
+        formHost.appendChild(el('p', { className: 'alert alert-err', text: 'Could not load this page. Please try again.' }));
+        return;
+      }
+      const seen = new Set();
+      const fields = [];
+      $$('[data-text]', doc).forEach((node) => {
+        const key = node.getAttribute('data-text');
+        if (seen.has(key)) return;
+        seen.add(key);
+        fields.push({ key, label: node.getAttribute('data-label') || key, def: node.textContent.replace(/\s+/g, ' ').trim() });
+      });
+
+      const form = el('form', { className: 'panel' });
+      const inputs = [];
+      fields.forEach((f, i) => {
+        const id = 'tx-' + i;
+        const override = site.text[f.key];
+        const value = override || f.def;
+        const control = value.length > 80 ? el('textarea', { id, value }) : el('input', { id, type: 'text', value });
+        const wrap = el('div', { className: 'f text-group' + (override ? ' changed' : '') }, [el('label', { for: id, text: f.label }), control]);
+        if (f.key.startsWith('cta.') || f.key.startsWith('footer.') || f.key.startsWith('projects.')) {
+          wrap.appendChild(el('div', { className: 'hint', text: 'This text appears on more than one page.' }));
+        }
+        inputs.push({ f, control });
+        form.appendChild(wrap);
+      });
+      const save = el('button', { type: 'submit', className: 'btn btn-primary', text: 'Save page text' });
+      form.appendChild(el('div', { className: 'form-actions' }, [save, el('a', { className: 'btn btn-secondary', href: '/' + (page === 'index' ? '' : page + '.html'), target: '_blank', rel: 'noopener', text: 'Open page' })]));
+      form.addEventListener('input', () => { dirty = true; });
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const next = Object.assign({}, site.text);
+        inputs.forEach(({ f, control }) => {
+          const v = control.value.replace(/\s+/g, ' ').trim();
+          if (!v || v === f.def) delete next[f.key];
+          else next[f.key] = v;
+        });
+        withBusy(save, async () => {
+          site.text = await api('PUT', '/api/admin/text', { text: next });
+          dirty = false;
+          toast('Saved. The website is updated.');
+          load(page);
+        });
+      });
+      formHost.textContent = '';
+      formHost.appendChild(form);
+    }
+
+    load(select.value);
+  }
+
+  /* ---------- company details ---------- */
+
+  function renderSettings(host) {
+    host.appendChild(viewHead('Company information', 'Contact details, social links and logo. Used in the header, footer, Contact page and chatbot. Leave a field empty to hide it. The company introduction, mission and vision are edited in About Us.'));
+
+    const logoPanel = el('div', { className: 'panel' }, [el('h2', { text: 'Company logo' }),
+      el('p', { className: 'muted', text: 'Your official logo is used by default. Upload a different logo only if you want to replace it in the header, homepage and footer. A PNG with a dark or transparent background, about 3:1 in shape, works best. The browser tab icon is not changed.' })]);
+    const logo = imageField('s-logo', site.settings.logo, async (url) => {
+      try { await saveSettings({ logo: url }); toast(url ? 'Logo saved.' : 'Logo removed. The official logo is used again.'); } catch (err) { toast(err.message, true); }
+    });
+    logoPanel.appendChild(logo.node);
+    host.appendChild(logoPanel);
+
+    const fields = [
+      ['email', 'Email address', 'email'], ['phone', 'Phone number', 'text'],
+      ['whatsapp', 'WhatsApp number', 'text', 'Include the country code, for example +91 9597693310. Used for all WhatsApp buttons.'],
+      ['instagram', 'Instagram', 'url'],
+      ['address', 'Address', 'text'], ['hours', 'Working hours', 'text', 'For example: Monday to Saturday, 9:30 AM to 6:30 PM'],
+      ['linkedin', 'LinkedIn page', 'url'], ['github', 'GitHub', 'url'],
+    ];
+    const form = el('form', { className: 'panel', novalidate: true });
+    const grid = el('div', { className: 'form-grid' });
+    const inputs = {};
+    fields.forEach(([key, label, type, hint]) => {
+      const input = el('input', { id: 's-' + key, type, value: site.settings[key] || '', placeholder: type === 'url' ? 'https://' : null });
+      inputs[key] = input;
+      grid.appendChild(el('div', { className: 'f' + (key === 'address' ? ' full' : '') }, [
+        el('label', { for: 's-' + key, text: label }), input, hint ? el('div', { className: 'hint', text: hint }) : null,
+      ]));
+    });
+    form.appendChild(grid);
+    const save = el('button', { type: 'submit', className: 'btn btn-primary', text: 'Save' });
+    form.appendChild(el('div', { className: 'form-actions' }, [save]));
+    form.addEventListener('input', () => { dirty = true; });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const body = {};
+      Object.entries(inputs).forEach(([k, i]) => { body[k] = i.value.trim(); });
+      withBusy(save, async () => {
+        await saveSettings(body);
+        dirty = false;
+        toast('Saved. The website is updated.');
+      });
+    });
+    host.appendChild(form);
+  }
+
+  /* ---------- messages ---------- */
+
+  const FIELD_LABELS = {
+    category: 'Service type', service: 'Service', organisation: 'Organisation', budget: 'Budget',
+    timeline: 'Timeline', date: 'Preferred date', topic: 'Topic', subject: 'Subject',
+    area: 'Internship area', college: 'College', course: 'Course', year: 'Year of study', mode: 'Mode', resume: 'Resume',
+  };
+
+  function renderMessages(host) {
+    let filter = 'all';
+    const refresh = el('button', {
+      type: 'button', className: 'btn btn-secondary', text: 'Refresh',
+      onclick: async () => {
+        try { await loadMessages(); draw(); toast('Messages updated.'); } catch (err) { toast(err.message, true); }
+      },
+    });
+    host.appendChild(viewHead('Messages', 'Booking requests and contact form messages sent from the website.', refresh));
+    const seg = el('div', { className: 'seg', role: 'group', 'aria-label': 'Filter messages' });
+    [['all', 'All'], ['unread', 'Unread'], ['booking', 'Bookings'], ['internship', 'Internships'], ['contact', 'Contact']].forEach(([v, l]) => {
+      seg.appendChild(el('button', {
+        type: 'button', text: l, 'aria-pressed': String(v === filter),
+        onclick: (e) => {
+          filter = v;
+          $$('button', seg).forEach((b) => b.setAttribute('aria-pressed', 'false'));
+          e.currentTarget.setAttribute('aria-pressed', 'true');
+          draw();
+        },
+      }));
+    });
+    host.appendChild(el('div', { style: 'margin-bottom:16px' }, [seg]));
+    const list = el('div');
+    host.appendChild(list);
+
+    function draw() {
+      list.textContent = '';
+      const shown = messages.filter((m) => filter === 'all' || (filter === 'unread' ? !m.read : m.type === filter));
+      if (!shown.length) {
+        list.appendChild(el('div', { className: 'list' }, [el('div', { className: 'empty-state', text: 'No messages here.' })]));
+        return;
+      }
+      shown.forEach((m) => {
+        const date = new Date(m.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+        const subject = m.fields.subject ? 'Re: ' + m.fields.subject : 'Your enquiry to Veyonix Technologies';
+        const fieldEls = Object.entries(m.fields).map(([k, v]) => el('span', null, [el('b', { text: (FIELD_LABELS[k] || k) + ': ' }),
+          k === 'resume' && /^https?:\/\//.test(v) ? el('a', { href: v, target: '_blank', rel: 'noopener noreferrer', text: 'Open link' }) : v]));
+        if (m.sheets) fieldEls.push(el('span', null, [el('b', { text: 'Google Sheets: ' }), m.sheets === 'sent' ? 'copied' : 'not copied (check server log)']));
+        list.appendChild(el('article', { className: 'msg' + (m.read ? '' : ' unread') }, [
+          el('div', { className: 'msg-head' }, [
+            el('div', null, [
+              el('div', { className: 'msg-type', text: ({ booking: 'Booking request', internship: 'Internship application', contact: 'Contact message' })[m.type] || 'Message' }),
+              el('h3', { text: m.name }),
+            ]),
+            el('span', { className: 'msg-date', text: date }),
+          ]),
+          el('div', { className: 'msg-contact' }, [
+            el('a', { href: 'mailto:' + m.email, text: m.email }),
+            m.phone ? el('a', { href: 'tel:' + m.phone.replace(/[^\d+]/g, ''), text: m.phone }) : null,
+          ]),
+          fieldEls.length ? el('div', { className: 'msg-fields' }, fieldEls) : null,
+          el('p', { className: 'msg-body', text: m.message }),
+          el('div', { className: 'msg-actions' }, [
+            el('a', { className: 'btn btn-primary btn-sm', href: 'mailto:' + m.email + '?subject=' + encodeURIComponent(subject), text: 'Reply by email' }),
+            el('button', { type: 'button', className: 'btn btn-secondary btn-sm', text: m.read ? 'Mark as unread' : 'Mark as read', onclick: () => setRead(m, !m.read) }),
+            el('button', { type: 'button', className: 'btn btn-danger btn-sm', text: 'Delete', onclick: () => del(m) }),
+          ]),
+        ]));
+      });
+    }
+
+    async function setRead(m, read) {
+      try {
+        const updated = await api('PATCH', '/api/admin/messages/' + encodeURIComponent(m.id), { read });
+        messages = messages.map((x) => (x.id === m.id ? updated : x));
+        updateBadge();
+        draw();
+      } catch (err) { toast(err.message, true); }
+    }
+
+    async function del(m) {
+      if (!confirm(`Delete the message from ${m.name}? This cannot be undone.`)) return;
+      try {
+        await api('DELETE', '/api/admin/messages/' + encodeURIComponent(m.id));
+        messages = messages.filter((x) => x.id !== m.id);
+        updateBadge();
+        draw();
+        toast('Message deleted.');
+      } catch (err) { toast(err.message, true); }
+    }
+
+    draw();
+  }
+
+  /* ---------- account ---------- */
+
+  function renderAccount(host) {
+    host.appendChild(viewHead('Account', 'Change the admin password. Other signed-in sessions will be signed out.'));
+    const mk = (id, label, ac) => {
+      const input = el('input', { id, type: 'password', autocomplete: ac });
+      return { input, wrap: el('div', { className: 'f full' }, [el('label', { for: id, text: label }), input]) };
+    };
+    const cur = mk('a-cur', 'Current password', 'current-password');
+    const nw = mk('a-new', 'New password (at least 10 characters)', 'new-password');
+    const cf = mk('a-cf', 'Repeat new password', 'new-password');
+    const form = el('form', { className: 'panel', style: 'max-width:480px', novalidate: true }, [
+      el('div', { className: 'form-grid' }, [cur.wrap, nw.wrap, cf.wrap]),
+    ]);
+    const save = el('button', { type: 'submit', className: 'btn btn-primary', text: 'Change password' });
+    form.appendChild(el('div', { className: 'form-actions' }, [save]));
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (nw.input.value.length < 10) { toast('The new password must be at least 10 characters.', true); return; }
+      if (nw.input.value !== cf.input.value) { toast('The new passwords do not match.', true); return; }
+      withBusy(save, async () => {
+        await api('POST', '/api/auth/password', { current: cur.input.value, next: nw.input.value });
+        form.reset();
+        toast('Password changed.');
+      });
+    });
+    host.appendChild(form);
+    host.appendChild(el('p', { className: 'muted', text: 'Forgot the password? Run "npm run create-admin" on the server to set a new one.' }));
+  }
+
+  /* ---------- start ---------- */
+
+  (async () => {
+    try {
+      const me = await api('GET', '/api/auth/me');
+      await startApp(me.username);
+    } catch (_) {
+      showLogin();
+    }
+  })();
+})();

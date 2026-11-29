@@ -1,0 +1,19 @@
+{
+  "name": "veyonix-website",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Veyonix Technologies website with admin panel",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js",
+    "create-admin": "node server/create-admin.js",
+    "build": "node scripts/build-pages.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "express": "^4.22.3"
+  }
+}

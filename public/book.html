@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en-IN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Book a Service | Veyonix Technologies</title>
+  <meta name="description" content="Book a software or hardware service with Veyonix Technologies. Tell us about your project and we will contact you to discuss scope, timeline and cost.">
+  <link rel="canonical" href="https://veyonixtechnologies.in/book.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Veyonix Technologies">
+  <meta property="og:title" content="Book a Service | Veyonix Technologies">
+  <meta property="og:description" content="Book a software or hardware service with Veyonix Technologies. Tell us about your project and we will contact you to discuss scope, timeline and cost.">
+  <meta property="og:url" content="https://veyonixtechnologies.in/book.html">
+  <meta property="og:image" content="https://veyonixtechnologies.in/assets/img/logo-full.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#000000">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/assets/img/favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container nav">
+      <a href="/" class="brand" aria-label="Veyonix Technologies home">
+        <picture>
+          <source srcset="/assets/img/logo-nav.webp" type="image/webp">
+          <img data-logo src="/assets/img/logo-nav.png" alt="Veyonix Technologies" width="120" height="40">
+        </picture>
+      </a>
+      <nav aria-label="Main">
+        <ul class="nav-links">
+          <li><a href="/index.html">Home</a></li>
+          <li><a href="/about.html">About Us</a></li>
+          <li><a href="/projects.html">Projects</a></li>
+          <li><a href="/services.html">Services</a></li>
+          <li><a href="/internship.html">Internship</a></li>
+          <li><a href="/contact.html">Contact</a></li>
+          <li class="nav-mobile-only"><a href="/book.html">Book a Service</a></li>
+        </ul>
+      </nav>
+      <div class="nav-end">
+        <a href="/book.html" class="btn btn-primary btn-sm">Book a service</a>
+        <button class="nav-toggle" type="button" aria-label="Open menu" aria-expanded="false">
+          <svg class="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          <svg class="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="page-head dark bg-tech">
+      <div class="container">
+        <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a> / Book a Service</nav>
+        <span class="label">Book a Service</span>
+        <h1 data-text="book.title" data-label="Book: main heading">Tell us about your project</h1>
+        <p data-text="book.intro" data-label="Book: introduction">Fill in the form with as much detail as you can. We will read it and contact you to arrange a first conversation.</p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="split split-main-left">
+          <form class="form" data-form="booking" data-loading="Sending your request..." data-success="Thank you. Your request has been sent and we will contact you using the details you gave." novalidate>
+            <div class="field" style="margin-bottom:20px">
+              <span class="field-label">Service type <span class="req">*</span></span>
+              <div class="choices">
+                <div class="choice">
+                  <input type="radio" id="cat-software" name="category" value="software" required>
+                  <label for="cat-software">Software<span>Web, apps, AI, custom</span></label>
+                </div>
+                <div class="choice">
+                  <input type="radio" id="cat-hardware" name="category" value="hardware">
+                  <label for="cat-hardware">Hardware<span>IoT, embedded, automation</span></label>
+                </div>
+                <div class="choice">
+                  <input type="radio" id="cat-both" name="category" value="both">
+                  <label for="cat-both">Both<span>Device and software</span></label>
+                </div>
+              </div>
+              <div class="error">Please choose a service type.</div>
+            </div>
+
+            <div class="form-grid">
+              <div class="field">
+                <label for="b-name">Full name <span class="req">*</span></label>
+                <input id="b-name" name="name" type="text" autocomplete="name" maxlength="120" required>
+                <div class="error">Please enter your name.</div>
+              </div>
+              <div class="field">
+                <label for="b-org">Company or organisation</label>
+                <input id="b-org" name="organisation" type="text" autocomplete="organization" maxlength="200">
+              </div>
+              <div class="field">
+                <label for="b-email">Email <span class="req">*</span></label>
+                <input id="b-email" name="email" type="email" autocomplete="email" maxlength="200" required>
+                <div class="error">Please enter a valid email address.</div>
+              </div>
+              <div class="field">
+                <label for="b-phone">Phone <span class="req">*</span></label>
+                <input id="b-phone" name="phone" type="tel" autocomplete="tel" maxlength="40" required>
+                <div class="error">Please enter your phone number.</div>
+              </div>
+              <div class="field">
+                <label for="b-service">Service needed</label>
+                <select id="b-service" name="service">
+                  <option value="">Not sure yet</option>
+                  <optgroup label="Software">
+                    <option>Website Development</option>
+                    <option>Web Application Development</option>
+                    <option>Custom Software Development</option>
+                    <option>Mobile Application Development</option>
+                    <option>AI-Based Application Development</option>
+                    <option>Machine Learning Solutions</option>
+                    <option>Database Development</option>
+                    <option>Business Automation Solutions</option>
+                  </optgroup>
+                  <optgroup label="Hardware">
+                    <option>IoT-Based Solutions</option>
+                    <option>Embedded Systems Development</option>
+                    <option>Arduino-Based Projects</option>
+                    <option>Smart Automation</option>
+                    <option>Electronic Hardware Prototyping</option>
+                    <option>Sensor-Based Systems</option>
+                    <option>Hardware and Software Integration</option>
+                  </optgroup>
+                  <optgroup label="Other">
+                    <option>Product enquiry</option>
+                  </optgroup>
+                </select>
+              </div>
+              <div class="field">
+                <label for="b-budget">Budget</label>
+                <select id="b-budget" name="budget">
+                  <option value="">Prefer to discuss</option>
+                  <option>Under 25,000 INR</option>
+                  <option>25,000 to 75,000 INR</option>
+                  <option>75,000 to 2,00,000 INR</option>
+                  <option>Above 2,00,000 INR</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="b-timeline">Timeline</label>
+                <select id="b-timeline" name="timeline">
+                  <option value="">Flexible</option>
+                  <option>Within 2 weeks</option>
+                  <option>1 to 2 months</option>
+                  <option>3 to 6 months</option>
+                  <option>More than 6 months</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="b-date">Preferred date for a call</label>
+                <input id="b-date" name="date" type="date">
+              </div>
+              <div class="field full">
+                <label for="b-message">Project details <span class="req">*</span></label>
+                <textarea id="b-message" name="message" maxlength="5000" placeholder="What do you want to build? Mention key features and any existing systems or hardware." required></textarea>
+                <div class="error">Please describe your project.</div>
+              </div>
+            </div>
+            <div class="hp" aria-hidden="true"><label for="b-website">Leave this empty</label><input id="b-website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
+            <button type="submit" class="btn btn-primary btn-block" style="margin-top:22px">Send request</button>
+            <p class="form-note">By sending this form you agree to our <a href="/privacy.html" class="text-link">Privacy Policy</a>.</p>
+            <div class="form-status" role="status" aria-live="polite"></div>
+          </form>
+
+          <aside class="grid">
+            <div class="side">
+              <h3>What happens next</h3>
+              <ul>
+                <li data-text="book.next.1" data-label="Book: next step 1">We read your request.</li>
+                <li data-text="book.next.2" data-label="Book: next step 2">We contact you to talk through the details.</li>
+                <li data-text="book.next.3" data-label="Book: next step 3">We send a written plan with scope, timeline and cost.</li>
+                <li data-text="book.next.4" data-label="Book: next step 4">Work starts once you approve the plan.</li>
+              </ul>
+            </div>
+            <ul class="details">
+              <li data-hide-empty><span class="k">Email</span><a data-setting="email" href="mailto:veyonixtechnologies@gmail.com">veyonixtechnologies@gmail.com</a></li>
+              <li data-hide-empty><span class="k">Phone</span><a data-setting="phone" href="tel:+919597693310">+91 9597693310</a></li>
+              <li><span class="k">Other questions</span><a href="/contact.html">Use the contact form</a></li>
+            </ul>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section class="section alt">
+      <div class="container">
+        <div class="section-head">
+          <span class="label">Questions</span>
+          <h2>Frequently asked questions</h2>
+        </div>
+        <div class="faq" data-faqs></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <a href="/" aria-label="Veyonix Technologies home">
+            <picture>
+              <source srcset="/assets/img/logo-full.webp" type="image/webp">
+              <img data-logo class="footer-logo" src="/assets/img/logo-full.png" alt="Veyonix Technologies" width="200" height="67" loading="lazy">
+            </picture>
+          </a>
+          <p data-text="footer.about" data-label="Footer: short description">A software and hardware technology startup building applications, IoT systems and embedded hardware.</p>
+          <p data-text="footer.registration" data-label="Footer: registration line">MSME / Udyam registered</p>
+        </div>
+        <div>
+          <h4>Company</h4>
+          <ul>
+            <li><a href="/about.html">About Us</a></li>
+            <li><a href="/projects.html">Projects</a></li>
+            <li><a href="/internship.html">Internship</a></li>
+            <li><a href="/contact.html">Contact Us</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>Services</h4>
+          <ul>
+            <li><a href="/services.html#software">Software services</a></li>
+            <li><a href="/services.html#hardware">Hardware services</a></li>
+            <li><a href="/book.html">Book a Service</a></li>
+            <li><a href="/contact.html?topic=collaboration">Business collaboration</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>Contact</h4>
+          <ul>
+            <li data-hide-empty><a data-setting="email" href="mailto:veyonixtechnologies@gmail.com">veyonixtechnologies@gmail.com</a></li>
+            <li data-hide-empty><a data-setting="phone" href="tel:+919597693310">+91 9597693310</a></li>
+            <li data-hide-empty hidden><span data-setting="address"></span></li>
+            <li data-hide-empty><a data-setting="whatsapp" data-keep-text href="https://wa.me/919597693310" rel="noopener noreferrer" target="_blank">WhatsApp</a></li>
+            <li data-hide-empty><a data-setting="instagram" data-keep-text href="https://www.instagram.com/veyonixtechnologies/" rel="noopener noreferrer" target="_blank">Instagram</a></li>
+            <li data-hide-empty hidden><a data-setting="linkedin" data-keep-text rel="noopener noreferrer" target="_blank">LinkedIn</a></li>
+            <li data-hide-empty hidden><a data-setting="github" data-keep-text rel="noopener noreferrer" target="_blank">GitHub</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>&copy; <span data-year>2026</span> Veyonix Technologies. All rights reserved.</span>
+        <nav aria-label="Legal">
+          <a href="/privacy.html">Privacy Policy</a>
+          <a href="/terms.html">Terms and Conditions</a>
+          <a href="/admin/" rel="nofollow">Admin</a>
+        </nav>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/assets/js/site.js"></script>
+</body>
+</html>

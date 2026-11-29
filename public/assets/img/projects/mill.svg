@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" font-family="IBM Plex Mono, Consolas, monospace"><title>Mill Management Application: employee and HR records for a spinning mill</title><rect width="640" height="400" fill="#0b0b0e"/><g stroke="#ffffff" stroke-opacity=".05"><path d="M0 50h640M0 100h640M0 150h640M0 200h640M0 250h640M0 300h640M0 350h640M80 0v400M160 0v400M240 0v400M320 0v400M400 0v400M480 0v400M560 0v400"/></g>
+<g transform="translate(40 150)" stroke="#a1a1aa" stroke-width="2.5" stroke-linejoin="round">
+<rect x="160" y="-10" width="22" height="110" fill="#121216"/>
+<path d="M0 200 V80 l50 -30 v30 l50 -30 v30 l50 -30 v30 l50 -30 V200z" fill="#121216"/>
+<g stroke="#5a5a64" fill="none"><rect x="20" y="120" width="34" height="34"/><rect x="74" y="120" width="34" height="34"/><rect x="128" y="120" width="34" height="34"/></g>
+<g stroke="#e4e4e7" fill="none"><circle cx="37" cy="137" r="9"/><circle cx="91" cy="137" r="9"/><circle cx="145" cy="137" r="9"/></g></g>
+<path d="M210 130 c10 -10 -6 -20 4 -30 c10 -10 -6 -20 4 -30" stroke="#a1a1aa" stroke-opacity=".5" stroke-width="2" fill="none"/>
+<g transform="translate(300 70)"><rect width="300" height="270" rx="12" fill="#121216" stroke="#3a3a42"/>
+<path d="M0 12 a12 12 0 0 1 12 -12 h276 a12 12 0 0 1 12 12 v28 h-300z" fill="#18181d"/><text x="18" y="25" fill="#e4e4e7" font-size="13">Employees</text><rect x="214" y="12" width="70" height="16" rx="4" fill="none" stroke="#22c4ee"/><text x="249" y="24" fill="#22c4ee" font-size="10" text-anchor="middle">HR</text>
+<defs><g id="row"><circle cx="34" cy="0" r="14" fill="#2a2a31"/><circle cx="34" cy="-4" r="5" fill="#a1a1aa"/><path d="M25 8 a9 7 0 0 1 18 0z" fill="#a1a1aa"/><rect x="60" y="-8" width="120" height="7" rx="3" fill="#e4e4e7"/><rect x="60" y="4" width="80" height="6" rx="3" fill="#5a5a64"/><rect x="226" y="-7" width="54" height="14" rx="7" fill="none" stroke="#4ade80"/></g></defs>
+<use href="#row" y="76"/><use href="#row" y="126"/><use href="#row" y="176"/><use href="#row" y="226"/></g>
+<text x="24" y="36" fill="#a1a1aa" font-size="13">Mill / employee administration</text></svg>

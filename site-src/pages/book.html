@@ -1,0 +1,145 @@
+    <section class="page-head dark bg-tech">
+      <div class="container">
+        <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a> / Book a Service</nav>
+        <span class="label">Book a Service</span>
+        <h1 data-text="book.title" data-label="Book: main heading">Tell us about your project</h1>
+        <p data-text="book.intro" data-label="Book: introduction">Fill in the form with as much detail as you can. We will read it and contact you to arrange a first conversation.</p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="split split-main-left">
+          <form class="form" data-form="booking" data-loading="Sending your request..." data-success="Thank you. Your request has been sent and we will contact you using the details you gave." novalidate>
+            <div class="field" style="margin-bottom:20px">
+              <span class="field-label">Service type <span class="req">*</span></span>
+              <div class="choices">
+                <div class="choice">
+                  <input type="radio" id="cat-software" name="category" value="software" required>
+                  <label for="cat-software">Software<span>Web, apps, AI, custom</span></label>
+                </div>
+                <div class="choice">
+                  <input type="radio" id="cat-hardware" name="category" value="hardware">
+                  <label for="cat-hardware">Hardware<span>IoT, embedded, automation</span></label>
+                </div>
+                <div class="choice">
+                  <input type="radio" id="cat-both" name="category" value="both">
+                  <label for="cat-both">Both<span>Device and software</span></label>
+                </div>
+              </div>
+              <div class="error">Please choose a service type.</div>
+            </div>
+
+            <div class="form-grid">
+              <div class="field">
+                <label for="b-name">Full name <span class="req">*</span></label>
+                <input id="b-name" name="name" type="text" autocomplete="name" maxlength="120" required>
+                <div class="error">Please enter your name.</div>
+              </div>
+              <div class="field">
+                <label for="b-org">Company or organisation</label>
+                <input id="b-org" name="organisation" type="text" autocomplete="organization" maxlength="200">
+              </div>
+              <div class="field">
+                <label for="b-email">Email <span class="req">*</span></label>
+                <input id="b-email" name="email" type="email" autocomplete="email" maxlength="200" required>
+                <div class="error">Please enter a valid email address.</div>
+              </div>
+              <div class="field">
+                <label for="b-phone">Phone <span class="req">*</span></label>
+                <input id="b-phone" name="phone" type="tel" autocomplete="tel" maxlength="40" required>
+                <div class="error">Please enter your phone number.</div>
+              </div>
+              <div class="field">
+                <label for="b-service">Service needed</label>
+                <select id="b-service" name="service">
+                  <option value="">Not sure yet</option>
+                  <optgroup label="Software">
+                    <option>Website Development</option>
+                    <option>Web Application Development</option>
+                    <option>Custom Software Development</option>
+                    <option>Mobile Application Development</option>
+                    <option>AI-Based Application Development</option>
+                    <option>Machine Learning Solutions</option>
+                    <option>Database Development</option>
+                    <option>Business Automation Solutions</option>
+                  </optgroup>
+                  <optgroup label="Hardware">
+                    <option>IoT-Based Solutions</option>
+                    <option>Embedded Systems Development</option>
+                    <option>Arduino-Based Projects</option>
+                    <option>Smart Automation</option>
+                    <option>Electronic Hardware Prototyping</option>
+                    <option>Sensor-Based Systems</option>
+                    <option>Hardware and Software Integration</option>
+                  </optgroup>
+                  <optgroup label="Other">
+                    <option>Product enquiry</option>
+                  </optgroup>
+                </select>
+              </div>
+              <div class="field">
+                <label for="b-budget">Budget</label>
+                <select id="b-budget" name="budget">
+                  <option value="">Prefer to discuss</option>
+                  <option>Under 25,000 INR</option>
+                  <option>25,000 to 75,000 INR</option>
+                  <option>75,000 to 2,00,000 INR</option>
+                  <option>Above 2,00,000 INR</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="b-timeline">Timeline</label>
+                <select id="b-timeline" name="timeline">
+                  <option value="">Flexible</option>
+                  <option>Within 2 weeks</option>
+                  <option>1 to 2 months</option>
+                  <option>3 to 6 months</option>
+                  <option>More than 6 months</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="b-date">Preferred date for a call</label>
+                <input id="b-date" name="date" type="date">
+              </div>
+              <div class="field full">
+                <label for="b-message">Project details <span class="req">*</span></label>
+                <textarea id="b-message" name="message" maxlength="5000" placeholder="What do you want to build? Mention key features and any existing systems or hardware." required></textarea>
+                <div class="error">Please describe your project.</div>
+              </div>
+            </div>
+            <div class="hp" aria-hidden="true"><label for="b-website">Leave this empty</label><input id="b-website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
+            <button type="submit" class="btn btn-primary btn-block" style="margin-top:22px">Send request</button>
+            <p class="form-note">By sending this form you agree to our <a href="privacy.html" class="text-link">Privacy Policy</a>.</p>
+            <div class="form-status" role="status" aria-live="polite"></div>
+          </form>
+
+          <aside class="grid">
+            <div class="side">
+              <h3>What happens next</h3>
+              <ul>
+                <li data-text="book.next.1" data-label="Book: next step 1">We read your request.</li>
+                <li data-text="book.next.2" data-label="Book: next step 2">We contact you to talk through the details.</li>
+                <li data-text="book.next.3" data-label="Book: next step 3">We send a written plan with scope, timeline and cost.</li>
+                <li data-text="book.next.4" data-label="Book: next step 4">Work starts once you approve the plan.</li>
+              </ul>
+            </div>
+            <ul class="details">
+              <li data-hide-empty><span class="k">Email</span><a data-setting="email" href="mailto:veyonixtechnologies@gmail.com">veyonixtechnologies@gmail.com</a></li>
+              <li data-hide-empty><span class="k">Phone</span><a data-setting="phone" href="tel:+919597693310">+91 9597693310</a></li>
+              <li><span class="k">Other questions</span><a href="contact.html">Use the contact form</a></li>
+            </ul>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section class="section alt">
+      <div class="container">
+        <div class="section-head">
+          <span class="label">Questions</span>
+          <h2>Frequently asked questions</h2>
+        </div>
+        <div class="faq" data-faqs></div>
+      </div>
+    </section>

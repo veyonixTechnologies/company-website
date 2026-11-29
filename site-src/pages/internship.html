@@ -1,0 +1,131 @@
+    <section class="page-head dark bg-tech">
+      <div class="floaters" aria-hidden="true">
+        <span style="top:20%;left:64%">print("hello")</span>
+        <span style="top:66%;left:84%">model.fit()</span>
+        <span style="top:82%;left:58%">&lt;div&gt;</span>
+        <span style="top:30%;left:90%">{ }</span>
+      </div>
+      <div class="container">
+        <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a> / Internship</nav>
+        <span class="label">Internship</span>
+        <h1 data-text="intern.title" data-label="Internship: main heading">Learn by working on real projects</h1>
+        <p data-text="intern.intro" data-label="Internship: introduction">Veyonix Technologies offers internships for students who want hands-on experience in software and emerging technology. Choose an area below and send your application.</p>
+        <div class="btn-row">
+          <a href="#apply" class="btn btn-primary">Apply now</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="section-head">
+          <span class="label">Internship areas</span>
+          <h2 data-text="intern.areas.title" data-label="Internship: areas heading">Choose your area</h2>
+        </div>
+        <div class="grid grid-4">
+          <article class="card"><span class="num">01</span><h3>Web Development</h3><p data-text="intern.area.web" data-label="Internship: Web Development text">Building websites and web applications.</p></article>
+          <article class="card"><span class="num">02</span><h3>Artificial Intelligence</h3><p data-text="intern.area.ai" data-label="Internship: Artificial Intelligence text">Working with AI-based applications.</p></article>
+          <article class="card"><span class="num">03</span><h3>Machine Learning</h3><p data-text="intern.area.ml" data-label="Internship: Machine Learning text">Preparing data and building machine learning models.</p></article>
+          <article class="card"><span class="num">04</span><h3>Python Development</h3><p data-text="intern.area.python" data-label="Internship: Python Development text">Writing Python programs and tools.</p></article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section alt" id="apply">
+      <div class="container">
+        <div class="split split-main-left">
+          <div>
+            <form class="form" data-form="internship" data-loading="Submitting your application..." data-success-panel="#intern-success" novalidate>
+              <h2 style="font-size:1.5rem">Internship application</h2>
+              <p style="margin-bottom:24px">Fields marked <span class="req">*</span> are required.</p>
+              <div class="form-grid">
+                <div class="field">
+                  <label for="i-name">Full name <span class="req">*</span></label>
+                  <input id="i-name" name="name" type="text" autocomplete="name" maxlength="120" required>
+                  <div class="error">Please enter your name.</div>
+                </div>
+                <div class="field">
+                  <label for="i-email">Email <span class="req">*</span></label>
+                  <input id="i-email" name="email" type="email" autocomplete="email" maxlength="200" required>
+                  <div class="error">Please enter a valid email address.</div>
+                </div>
+                <div class="field">
+                  <label for="i-phone">Phone <span class="req">*</span></label>
+                  <input id="i-phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="40" required>
+                  <div class="error">Please enter your phone number.</div>
+                </div>
+                <div class="field">
+                  <label for="i-area">Internship area <span class="req">*</span></label>
+                  <select id="i-area" name="area" required>
+                    <option value="">Select an area</option>
+                    <option>Web Development</option>
+                    <option>Artificial Intelligence</option>
+                    <option>Machine Learning</option>
+                    <option>Python Development</option>
+                  </select>
+                  <div class="error">Please choose an area.</div>
+                </div>
+                <div class="field full">
+                  <label for="i-college">College or institution <span class="req">*</span></label>
+                  <input id="i-college" name="college" type="text" autocomplete="organization" maxlength="200" required>
+                  <div class="error">Please enter your college or institution.</div>
+                </div>
+                <div class="field">
+                  <label for="i-course">Course or degree</label>
+                  <input id="i-course" name="course" type="text" maxlength="200" placeholder="For example: B.E. Computer Science">
+                </div>
+                <div class="field">
+                  <label for="i-year">Year of study</label>
+                  <select id="i-year" name="year">
+                    <option value="">Select</option>
+                    <option>1st year</option>
+                    <option>2nd year</option>
+                    <option>3rd year</option>
+                    <option>4th year</option>
+                    <option>Final year</option>
+                    <option>Graduated</option>
+                  </select>
+                </div>
+                <div class="field full">
+                  <label for="i-resume">Resume link (optional)</label>
+                  <input id="i-resume" name="resume" type="url" maxlength="300" placeholder="https://">
+                  <div class="hint">A link to your resume on Google Drive or similar, shared so anyone with the link can view it.</div>
+                  <div class="error">Please enter a full link starting with https://</div>
+                </div>
+                <div class="field full">
+                  <label for="i-message">About you <span class="req">*</span></label>
+                  <textarea id="i-message" name="message" maxlength="3000" placeholder="Tell us about your skills, any projects you have done, and why you want to join." required></textarea>
+                  <div class="error">Please tell us a little about yourself.</div>
+                </div>
+              </div>
+              <div class="hp" aria-hidden="true"><label for="i-website">Leave this empty</label><input id="i-website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
+              <button type="submit" class="btn btn-primary btn-block" style="margin-top:22px">Submit application</button>
+              <p class="form-note">By applying you agree to our <a href="privacy.html" class="text-link">Privacy Policy</a>.</p>
+              <div class="form-status" role="status" aria-live="polite"></div>
+            </form>
+
+            <div id="intern-success" class="form success-panel" tabindex="-1" hidden>
+              <div class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg></div>
+              <h2 style="font-size:1.4rem">Application received</h2>
+              <p data-text="intern.success" data-label="Internship: message after applying">Thank you for applying. Our team will review your application and contact you by email or phone.</p>
+              <a href="/" class="btn btn-secondary">Back to home</a>
+            </div>
+          </div>
+
+          <aside class="grid">
+            <div class="side">
+              <h3>How it works</h3>
+              <ul>
+                <li data-text="intern.step.1" data-label="Internship: step 1">Fill in the application form.</li>
+                <li data-text="intern.step.2" data-label="Internship: step 2">Our team reviews your application.</li>
+                <li data-text="intern.step.3" data-label="Internship: step 3">We contact shortlisted applicants with the next steps.</li>
+              </ul>
+            </div>
+            <ul class="details">
+              <li><span class="k">Questions?</span><a data-setting="email" href="mailto:veyonixtechnologies@gmail.com">veyonixtechnologies@gmail.com</a></li>
+              <li data-hide-empty><span class="k">Phone</span><a data-setting="phone" href="tel:+919597693310">+91 9597693310</a></li>
+            </ul>
+          </aside>
+        </div>
+      </div>
+    </section>
