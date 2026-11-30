@@ -61,7 +61,9 @@ npm start
 
 Then open http://localhost:3000 for the website and http://localhost:3000/admin for the admin panel.
 
-`npm run create-admin` asks for a username and password (at least 10 characters). Run it again any time to reset a forgotten password.
+If no admin account exists yet and the `ADMIN_USERNAME` and `ADMIN_PASSWORD` environment variables are set, the server creates the account from them when it starts. No password is stored in the code.
+
+`npm run create-admin` asks for a username and password (at least 8 characters). Run it again any time to reset a forgotten password.
 
 ## Editing page layouts
 
@@ -126,7 +128,7 @@ Back up the `data` folder regularly. Do not upload it to GitHub (it is already l
 
 ## Before you launch
 
-- [ ] Run `npm run create-admin` on the server and sign in once
+- [ ] Set `ADMIN_USERNAME` and `ADMIN_PASSWORD` in Vercel, redeploy, and sign in at `/admin` once
 - [ ] Fill in **Company details** (email, phone, address)
 - [ ] Add the four **team members** (name, role, photo)
 - [ ] Check the seven projects: names, statuses and descriptions. Upload real screenshots or photos where you have them, and add a demo link only for projects that are really online
@@ -139,6 +141,23 @@ Back up the `data` folder regularly. Do not upload it to GitHub (it is already l
 Favicon: the site uses `public/assets/img/logo.svg` as its browser tab icon. There is no "made with AI" tag anywhere in the site.
 
 ## Hosting and custom domain
+
+### Vercel (current hosting)
+
+The site runs on Vercel: pages are served from `public/`, and `api/index.js` runs the server for `/api`, `/uploads` and `/sitemap.xml` (see `vercel.json`). Vercel cannot keep files, so the admin panel saves everything (content, messages, the admin account and uploaded images) in **Upstash Redis**. Without it the website shows its default content and the admin panel cannot save changes.
+
+One-time setup:
+
+1. In the Vercel dashboard, open the project > **Storage** > **Create Database** > **Upstash for Redis** (the free plan is enough) and connect it to this project. This adds the `KV_REST_API_URL` and `KV_REST_API_TOKEN` environment variables.
+2. In **Settings > Environment Variables**, add `ADMIN_USERNAME` and `ADMIN_PASSWORD` with the admin details you want.
+3. Redeploy (Deployments > ⋯ > Redeploy, or push to GitHub).
+4. Open `/admin` and sign in with those details.
+
+The two `ADMIN_*` variables are only used while no admin account is saved. After the first deployment that creates the account, password changes made under **Account** take over, and you can delete the `ADMIN_PASSWORD` variable from Vercel. To reset a forgotten password, run `npm run create-admin` on your computer with the same two `KV_REST_API_*` values set (copy them from Vercel > Settings > Environment Variables).
+
+Uploaded images are limited to 3 MB each (the admin panel shrinks large photos automatically).
+
+### Other hosts
 
 This site needs a host that runs Node.js and keeps files on disk, because the admin panel saves content and images to the `data` folder. Good options:
 
@@ -168,6 +187,6 @@ Connecting the domain:
 ## Security notes
 
 - Sign-in is limited to 10 attempts per 15 minutes per IP address.
-- Sessions last 8 hours. Changing the password signs out all other sessions.
+- Sessions last 8 hours. Changing the password signs out all other sessions. Sign-in attempts are counted in Redis on Vercel, so the limit applies across all server instances.
 - Contact and booking forms are limited to 6 messages per 10 minutes per IP address and include a hidden spam trap.
-- Uploaded files are checked to be real JPG, PNG or WebP images, up to 5 MB.
+- Uploaded files are checked to be real JPG, PNG or WebP images, up to 3 MB.

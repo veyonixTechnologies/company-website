@@ -53,7 +53,7 @@ function askHidden(question) {
 
   if (!username) username = (await ask('Admin username (default: admin): ')).trim() || 'admin';
   if (!password) {
-    password = await askHidden('Admin password (at least 10 characters): ');
+    password = await askHidden('Admin password (at least 8 characters): ');
     const confirm = await askHidden('Repeat password: ');
     if (password !== confirm) {
       console.error('Passwords do not match. Nothing was changed.');
@@ -65,12 +65,14 @@ function askHidden(question) {
     console.error('Username must be 3 to 40 characters: letters, numbers, dot, dash or underscore.');
     process.exit(1);
   }
-  if (password.length < 10) {
-    console.error('Password must be at least 10 characters. Nothing was changed.');
+  if (password.length < 8) {
+    console.error('Password must be at least 8 characters. Nothing was changed.');
     process.exit(1);
   }
 
+  await store.init();
   store.write('admin', { username, passwordHash: await hashPassword(password), updatedAt: new Date().toISOString() });
+  await store.flush();
   console.log(`Admin account "${username}" saved. Sign in at /admin`);
-  console.log('If the server is already running, existing admin sessions stay valid until they expire or the server restarts.');
+  console.log('Where the data is saved: ' + (store.MODE === 'redis' ? 'Redis' : store.DATA_DIR));
 })();

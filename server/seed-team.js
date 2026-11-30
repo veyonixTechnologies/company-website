@@ -41,7 +41,7 @@ function copyPhoto(file) {
   try {
     const src = path.join(__dirname, 'seed-team', file);
     const name = crypto.randomBytes(16).toString('hex') + '.webp';
-    fs.copyFileSync(src, path.join(store.UPLOAD_DIR, name));
+    store.writeUpload(name, fs.readFileSync(src));
     return '/uploads/' + name;
   } catch (err) {
     console.error('Could not copy team photo', file, err.message);

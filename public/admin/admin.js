@@ -154,6 +154,13 @@
     $('#who').textContent = 'Signed in as ' + username;
     $('#login-view').hidden = true;
     $('#app-view').hidden = false;
+    api('GET', '/api/auth/me').then((me) => {
+      if (!me.warning || $('#storage-warning')) return;
+      const b = el('div', { className: 'toast err', text: me.warning });
+      b.id = 'storage-warning';
+      b.style.cssText = 'position:static;display:block;margin:0 0 12px;max-width:none';
+      $('#app-view').prepend(b);
+    }).catch(() => {});
     await Promise.all([loadSite(), loadMessages()]);
     render();
   }
@@ -261,7 +268,7 @@
     uploading += 1;
     try {
       const dataUrl = await compressImage(file);
-      if (dataUrl.length * 0.75 > 5 * 1024 * 1024) throw new Error('"' + file.name + '" is still larger than 5 MB after compression. Please choose a smaller image.');
+      if (dataUrl.length * 0.75 > 3 * 1024 * 1024) throw new Error('"' + file.name + '" is still larger than 3 MB after compression. Please choose a smaller image.');
       return (await api('POST', '/api/admin/upload', { dataUrl })).url;
     } finally {
       uploading -= 1;
@@ -1023,7 +1030,7 @@
       return { input, wrap: el('div', { className: 'f full' }, [el('label', { for: id, text: label }), input]) };
     };
     const cur = mk('a-cur', 'Current password', 'current-password');
-    const nw = mk('a-new', 'New password (at least 10 characters)', 'new-password');
+    const nw = mk('a-new', 'New password (at least 8 characters)', 'new-password');
     const cf = mk('a-cf', 'Repeat new password', 'new-password');
     const form = el('form', { className: 'panel', style: 'max-width:480px', novalidate: true }, [
       el('div', { className: 'form-grid' }, [cur.wrap, nw.wrap, cf.wrap]),
@@ -1032,7 +1039,7 @@
     form.appendChild(el('div', { className: 'form-actions' }, [save]));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
-      if (nw.input.value.length < 10) { toast('The new password must be at least 10 characters.', true); return; }
+      if (nw.input.value.length < 8) { toast('The new password must be at least 8 characters.', true); return; }
       if (nw.input.value !== cf.input.value) { toast('The new passwords do not match.', true); return; }
       withBusy(save, async () => {
         await api('POST', '/api/auth/password', { current: cur.input.value, next: nw.input.value });

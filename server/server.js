@@ -123,6 +123,7 @@ function loadContent() {
     store.write('content', base);
     return base;
   }
+  const original = JSON.stringify(saved);
   // Add any keys introduced in newer versions without touching saved values.
   for (const key of Object.keys(base)) {
     if (saved[key] === undefined) saved[key] = key === 'version' ? 1 : base[key];
@@ -146,11 +147,12 @@ function loadContent() {
   saved.team = saved.team.map((m) => ({ linkedin: '', instagram: '', github: '', ...m }));
   saved.projects.forEach((p) => { if (!p.slug) p.slug = uniqueSlug(p.title, saved.projects, p.id); });
   saved.chatbot = { ...defaults.chatbotSettings(), ...(saved.chatbot || {}) };
-  store.write('content', saved);
+  // Save only when something was added, so loading never counts as a change.
+  if (JSON.stringify(saved) !== original) store.write('content', saved);
   return saved;
 }
 
-let content = loadContent();
+let content = null; // loaded once storage is ready (see "startup" below)
 const saveContent = () => store.write('content', content);
 
 /* ------------------------------------------------------------- validation */
@@ -284,39 +286,54 @@ function parseCookies(req) {
   return out;
 }
 
-function rateLimiter(max, windowMs) {
-  const hits = new Map();
-  setInterval(() => {
-    const now = Date.now();
-    for (const [k, h] of hits) if (h.reset < now) hits.delete(k);
-  }, windowMs).unref();
-  return (key) => {
-    const now = Date.now();
-    let h = hits.get(key);
-    if (!h || h.reset < now) { h = { count: 0, reset: now + windowMs }; hits.set(key, h); }
-    h.count += 1;
-    return h.count <= max;
-  };
+/* Returns an async check: true while key is under max hits per windowMs.
+   Counts are kept in Redis when it is connected, so they apply across all server instances. */
+function rateLimiter(name, max, windowMs) {
+  return async (key) => (await store.hit(name + ':' + key, windowMs)) <= max;
 }
 
-const loginLimiter = rateLimiter(10, 15 * 60 * 1000);
-const messageLimiter = rateLimiter(6, 10 * 60 * 1000);
+const loginLimiter = rateLimiter('login', 10, 15 * 60 * 1000);
+const messageLimiter = rateLimiter('msg', 6, 10 * 60 * 1000);
 
 /* --------------------------------------------------------------- sessions */
 
-const sessions = new Map();
-setInterval(() => {
-  const now = Date.now();
-  for (const [t, s] of sessions) if (s.expires < now) sessions.delete(t);
-}, 10 * 60 * 1000).unref();
+/* Sessions are signed tokens kept only in the admin's cookie, so they work on
+   serverless hosts with many instances. The signing key is stored with the site
+   data; it is replaced when the password changes, which signs out every session. */
+function sessionSecret() {
+  let secret = store.read('secret');
+  if (!secret || !secret.key) {
+    secret = { key: crypto.randomBytes(32).toString('hex') };
+    store.write('secret', secret);
+  }
+  return secret.key;
+}
+
+function rotateSessionSecret() {
+  store.write('secret', { key: crypto.randomBytes(32).toString('hex') });
+}
+
+const sign = (data) => crypto.createHmac('sha256', sessionSecret()).update(data).digest('base64url');
+
+function createSession(username) {
+  const data = Buffer.from(JSON.stringify({ u: username, e: Date.now() + SESSION_TTL_MS })).toString('base64url');
+  return data + '.' + sign(data);
+}
 
 function getSession(req) {
   const token = parseCookies(req).vx_session;
-  if (!token) return null;
-  const s = sessions.get(token);
-  if (!s) return null;
-  if (s.expires < Date.now()) { sessions.delete(token); return null; }
-  return { token, ...s };
+  if (!token || token.length > 1000) return null;
+  const [data, mac] = token.split('.');
+  if (!data || !mac) return null;
+  const expected = Buffer.from(sign(data));
+  const given = Buffer.from(mac);
+  if (expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) return null;
+  let s;
+  try { s = JSON.parse(Buffer.from(data, 'base64url').toString('utf8')); } catch (_) { return null; }
+  if (!s || typeof s.e !== 'number' || s.e < Date.now()) return null;
+  const admin = store.read('admin');
+  if (!admin || admin.username !== s.u) return null;
+  return { token, username: s.u, expires: s.e };
 }
 
 function sessionCookie(req, token, maxAgeSec) {
@@ -333,9 +350,14 @@ function requireAdmin(req, res, next) {
   if (req.method !== 'GET' && req.get('X-Requested-With') !== ADMIN_HEADER) {
     return res.status(403).json({ error: 'Request blocked.' });
   }
+  if (req.method !== 'GET' && !store.persistent) {
+    return res.status(503).json({ error: STORAGE_MISSING });
+  }
   req.adminSession = s;
   next();
 }
+
+const STORAGE_MISSING = 'Changes cannot be saved because no storage is connected. In Vercel, open your project > Storage, add Upstash for Redis, connect it to this project and redeploy.';
 
 function requireHeader(req, res, next) {
   if (req.get('X-Requested-With') !== ADMIN_HEADER) return res.status(403).json({ error: 'Request blocked.' });
@@ -346,7 +368,53 @@ function requireHeader(req, res, next) {
 
 const app = express();
 app.disable('x-powered-by');
-if (process.env.TRUST_PROXY) app.set('trust proxy', 1);
+if (process.env.TRUST_PROXY || process.env.VERCEL) app.set('trust proxy', 1);
+
+/* ---------- startup ---------- */
+
+/* When no admin account is saved yet, create it from the ADMIN_USERNAME and
+   ADMIN_PASSWORD environment variables (set them in Vercel > Settings >
+   Environment Variables). No password is kept in the code. */
+async function ensureAdmin() {
+  if (store.read('admin')) return;
+  const username = (process.env.ADMIN_USERNAME || '').trim();
+  const password = process.env.ADMIN_PASSWORD || '';
+  if (!username || !password) return;
+  const passwordHash = await hashPassword(password);
+  store.write('admin', { username, passwordHash, updatedAt: new Date().toISOString() });
+  console.log(`Admin account "${username}" created.`);
+}
+
+const ready = (async () => {
+  await store.init();
+  content = loadContent();
+  await ensureAdmin();
+  sessionSecret();
+  await store.flush();
+})();
+ready.catch((err) => console.error('Could not load site data:', err));
+
+/* Before each request: wait for startup, pick up changes saved by other server
+   instances, and make sure every save has finished before the response is sent. */
+app.use(async (req, res, next) => {
+  try {
+    await ready;
+    if (await store.refresh()) content = loadContent();
+  } catch (err) {
+    return next(err);
+  }
+  for (const method of ['json', 'send', 'sendStatus', 'redirect']) {
+    const original = res[method].bind(res);
+    res[method] = (...args) => {
+      store.flush().then(() => original(...args), (err) => {
+        console.error('Save failed:', err.message);
+        if (!res.headersSent) res.status(500).json({ error: 'Your change could not be saved. Please try again.' });
+      });
+      return res;
+    };
+  }
+  next();
+});
 
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -382,12 +450,12 @@ app.get('/api/site', (req, res) => {
 
 /* ---------- chatbot ---------- */
 
-const chatLimiter = rateLimiter(30, 5 * 60 * 1000);
+const chatLimiter = rateLimiter('chat', 30, 5 * 60 * 1000);
 
 app.post('/api/chat', smallJson, async (req, res, next) => {
   try {
     if (!content.chatbot.enabled) return res.status(503).json({ error: 'The assistant is not available right now.' });
-    if (!chatLimiter(req.ip)) return res.status(429).json({ error: 'Too many messages. Please wait a few minutes and try again.' });
+    if (!(await chatLimiter(req.ip))) return res.status(429).json({ error: 'Too many messages. Please wait a few minutes and try again.' });
     const message = str(req.body && req.body.message, 500);
     if (!message) return res.status(400).json({ error: 'Please type a question.' });
     const history = Array.isArray(req.body.history) ? req.body.history.slice(-6) : [];
@@ -439,7 +507,8 @@ app.post('/api/messages', smallJson, async (req, res, next) => {
   try {
   const b = req.body || {};
   if (b.website) return res.json({ ok: true }); // hidden field that only bots fill in
-  if (!messageLimiter(req.ip)) {
+  if (!store.persistent) return res.status(503).json({ error: 'Messages cannot be sent right now. Please email or WhatsApp us instead.' });
+  if (!(await messageLimiter(req.ip))) {
     return res.status(429).json({ error: 'Too many messages sent. Please try again in a few minutes.' });
   }
   const type = Object.prototype.hasOwnProperty.call(MESSAGE_FIELDS, b.type) ? b.type : 'contact';
@@ -487,12 +556,12 @@ app.post('/api/messages', smallJson, async (req, res, next) => {
 
 app.post('/api/auth/login', smallJson, requireHeader, async (req, res, next) => {
   try {
-    if (!loginLimiter(req.ip)) {
+    if (!(await loginLimiter(req.ip))) {
       return res.status(429).json({ error: 'Too many sign-in attempts. Please wait 15 minutes and try again.' });
     }
     const admin = store.read('admin');
     if (!admin) {
-      return res.status(503).json({ error: 'No admin account exists yet. Run "npm run create-admin" on the server first.' });
+      return res.status(503).json({ error: 'No admin account exists yet. Set ADMIN_USERNAME and ADMIN_PASSWORD in the hosting settings and redeploy, or run "npm run create-admin".' });
     }
     const username = str(req.body && req.body.username, 100);
     const password = typeof (req.body && req.body.password) === 'string' ? req.body.password : '';
@@ -500,16 +569,13 @@ app.post('/api/auth/login', smallJson, requireHeader, async (req, res, next) => 
     if (!passwordOk || username !== admin.username) {
       return res.status(401).json({ error: 'Incorrect username or password.' });
     }
-    const token = crypto.randomBytes(32).toString('hex');
-    sessions.set(token, { username: admin.username, expires: Date.now() + SESSION_TTL_MS });
+    const token = createSession(admin.username);
     res.setHeader('Set-Cookie', sessionCookie(req, token, SESSION_TTL_MS / 1000));
     res.json({ ok: true, username: admin.username });
   } catch (err) { next(err); }
 });
 
 app.post('/api/auth/logout', requireHeader, (req, res) => {
-  const s = getSession(req);
-  if (s) sessions.delete(s.token);
   res.setHeader('Set-Cookie', sessionCookie(req, '', 0));
   res.json({ ok: true });
 });
@@ -518,7 +584,7 @@ app.get('/api/auth/me', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const s = getSession(req);
   if (!s) return res.status(401).json({ error: 'Please sign in.' });
-  res.json({ username: s.username });
+  res.json({ username: s.username, storage: store.MODE, warning: store.persistent ? '' : STORAGE_MISSING });
 });
 
 app.post('/api/auth/password', requireAdmin, smallJson, async (req, res, next) => {
@@ -529,12 +595,13 @@ app.post('/api/auth/password', requireAdmin, smallJson, async (req, res, next) =
     if (!admin || !(await verifyPassword(current, admin.passwordHash))) {
       return res.status(400).json({ error: 'Your current password is not correct.' });
     }
-    if (next_.length < 10) return res.status(400).json({ error: 'The new password must be at least 10 characters.' });
+    if (next_.length < 8) return res.status(400).json({ error: 'The new password must be at least 8 characters.' });
     admin.passwordHash = await hashPassword(next_);
     admin.updatedAt = new Date().toISOString();
     store.write('admin', admin);
-    // Sign out every other session.
-    for (const t of sessions.keys()) if (t !== req.adminSession.token) sessions.delete(t);
+    // Sign out every other session, and keep this one signed in.
+    rotateSessionSecret();
+    res.setHeader('Set-Cookie', sessionCookie(req, createSession(admin.username), SESSION_TTL_MS / 1000));
     res.json({ ok: true });
   } catch (err) { next(err); }
 });
@@ -660,7 +727,8 @@ app.delete('/api/admin/c/:col/:id', requireAdmin, (req, res) => {
 
 /* ---------- admin: image upload ---------- */
 
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+// Vercel accepts request bodies up to 4.5 MB, and the image is sent as base64 (about 4/3 larger).
+const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 
 function imageType(buf) {
   if (buf.length > 8 && buf[0] === 0x89 && buf.toString('ascii', 1, 4) === 'PNG') return 'png';
@@ -669,28 +737,27 @@ function imageType(buf) {
   return null;
 }
 
-app.post('/api/admin/upload', requireAdmin, express.json({ limit: '8mb' }), (req, res) => {
+app.post('/api/admin/upload', requireAdmin, express.json({ limit: '5mb' }), (req, res) => {
   const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec((req.body && req.body.dataUrl) || '');
   if (!match) throw new HttpError(400, 'Please upload a JPG, PNG or WebP image.');
   const buf = Buffer.from(match[2], 'base64');
-  if (buf.length > MAX_IMAGE_BYTES) throw new HttpError(400, 'Image is larger than 5 MB. Please choose a smaller image.');
+  if (buf.length > MAX_IMAGE_BYTES) throw new HttpError(400, 'Image is larger than 3 MB. Please choose a smaller image.');
   const ext = imageType(buf);
   if (!ext) throw new HttpError(400, 'This file is not a valid JPG, PNG or WebP image.');
   const name = crypto.randomBytes(16).toString('hex') + '.' + ext;
-  fs.writeFileSync(path.join(store.UPLOAD_DIR, name), buf);
+  store.writeUpload(name, buf);
   res.status(201).json({ url: '/uploads/' + name });
 });
 
 /* Remove uploaded images that are no longer used anywhere.
    Files newer than one hour are kept, in case a form is still being filled in. */
-function cleanupUploads() {
+async function cleanupUploads() {
   try {
     const used = JSON.stringify(content);
     const cutoff = Date.now() - 60 * 60 * 1000;
-    for (const name of fs.readdirSync(store.UPLOAD_DIR)) {
+    for (const { name, mtimeMs } of await store.listUploads()) {
       if (used.includes('/uploads/' + name)) continue;
-      const full = path.join(store.UPLOAD_DIR, name);
-      if (fs.statSync(full).mtimeMs < cutoff) fs.unlinkSync(full);
+      if (mtimeMs < cutoff) await store.deleteUpload(name);
     }
   } catch (err) {
     console.error('Upload cleanup failed:', err.message);
@@ -740,7 +807,21 @@ app.get('/sitemap.xml', (req, res) => {
   );
 });
 
-app.use('/uploads', express.static(store.UPLOAD_DIR, { maxAge: '30d', immutable: true, fallthrough: false }));
+if (store.MODE === 'file') {
+  app.use('/uploads', express.static(store.UPLOAD_DIR, { maxAge: '30d', immutable: true, fallthrough: false }));
+} else {
+  const TYPES = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
+  app.get('/uploads/:name', async (req, res, next) => {
+    try {
+      const m = /^[a-f0-9]{32}\.(jpg|png|webp)$/.exec(req.params.name);
+      const buf = m && (await store.readUpload(req.params.name));
+      if (!buf) return res.status(404).json({ error: 'Not found.' });
+      res.setHeader('Content-Type', TYPES[m[1]]);
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.send(buf);
+    } catch (err) { next(err); }
+  });
+}
 
 app.use('/admin', (req, res, next) => {
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
@@ -765,10 +846,17 @@ app.use((err, req, res, next) => {
   res.status(status).send(message);
 });
 
+module.exports = { app, ready };
+
+// On Vercel the app is loaded by api/index.js; elsewhere it starts its own web server.
+if (require.main !== module) return;
+
 const server = app.listen(PORT, () => {
   console.log(`Veyonix website running at http://localhost:${PORT}`);
   console.log(`Admin panel: http://localhost:${PORT}/admin`);
-  if (!store.read('admin')) console.log('No admin account yet. Run "npm run create-admin" to create one.');
+  ready.then(() => {
+    if (!store.read('admin')) console.log('No admin account yet. Set ADMIN_USERNAME and ADMIN_PASSWORD, or run "npm run create-admin".');
+  }, () => {});
 });
 
 server.on('error', (err) => {
