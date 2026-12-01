@@ -550,22 +550,37 @@ const MESSAGE_FIELDS = {
 const INTERNSHIP_AREAS = ['Web Development', 'Artificial Intelligence', 'Machine Learning', 'Python Development'];
 
 /*
- * Optional Google Sheets copy of internship applications.
- * Set SHEETS_WEBHOOK_URL to the URL of a Google Apps Script web app (see README).
- * The request is made by the server, so the URL is never shown to visitors.
+ * Optional Google Sheets copy of every internship application, booking and
+ * contact message. Set SHEETS_WEBHOOK_URL to the URL of the Google Apps Script
+ * web app in scripts/google-sheets.gs (see README). The request is made by the
+ * server, so the URL is never shown to visitors.
+ * Each form type goes to its own tab, and each row is sent as [column, value]
+ * pairs, so the sheet script adds any new column by itself.
  */
-async function sendToSheets(msg) {
+const SHEET_TABS = { internship: 'Internship applications', booking: 'Service bookings', contact: 'Contact messages' };
+const SHEET_COLUMNS = {
+  internship: [['area', 'Internship area'], ['college', 'College'], ['course', 'Course'], ['year', 'Year of study'], ['mode', 'Preferred mode'], ['resume', 'Portfolio link']],
+  booking: [['category', 'Category'], ['service', 'Service'], ['organisation', 'Organisation'], ['timeline', 'Timeline'], ['date', 'Preferred date']],
+  contact: [['topic', 'Topic'], ['subject', 'Subject']],
+};
+const MESSAGE_LABEL = { internship: 'About the applicant', booking: 'Project details', contact: 'Message' };
+
+async function sendToSheets(msg, siteUrl) {
   const url = process.env.SHEETS_WEBHOOK_URL;
   if (!url) return null;
-  const payload = {
-    submittedAt: msg.createdAt,
-    name: msg.name,
-    email: msg.email,
-    phone: msg.phone,
-    ...msg.fields,
-    message: msg.message,
-    secret: process.env.SHEETS_WEBHOOK_SECRET || '',
-  };
+  const f = msg.fields || {};
+  const files = (msg.attachments || []).map((a) => `${a.name} (${siteUrl}/api/admin/attachments/${a.id})`).join('\n');
+  const row = [
+    ['Submitted (IST)', new Date(msg.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })],
+    ['Reference', msg.id],
+    ['Name', msg.name],
+    ['Email', msg.email],
+    ['Phone', msg.phone],
+    ...SHEET_COLUMNS[msg.type].map(([k, label]) => [label, f[k] || '']),
+    [MESSAGE_LABEL[msg.type], msg.message],
+  ];
+  if (msg.type !== 'contact') row.push(['Attached files (open after signing in to the admin panel)', files]);
+  const payload = { secret: process.env.SHEETS_WEBHOOK_SECRET || '', type: msg.type, sheet: SHEET_TABS[msg.type], row };
   try {
     const res = await fetch(url, {
       method: 'POST',
@@ -577,7 +592,7 @@ async function sendToSheets(msg) {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     return 'sent';
   } catch (err) {
-    console.error('Could not copy internship application to Google Sheets:', err.message);
+    console.error('Could not copy the ' + msg.type + ' form to Google Sheets:', err.message);
     return 'failed';
   }
 }
@@ -684,10 +699,11 @@ app.post('/api/messages', smallJson, async (req, res, next) => {
       if (u) { u.phone = msg.phone; store.write('users', users); }
     }
 
-    // Copy internship applications to Google Sheets. Done before replying so the copy
-    // is not cut off on serverless hosts; the request times out after a few seconds.
-    if (type === 'internship' && process.env.SHEETS_WEBHOOK_URL) {
-      const result = await sendToSheets(msg);
+    // Copy every form to Google Sheets. Done before replying so the copy is not
+    // cut off on serverless hosts; the request times out after a few seconds.
+    if (process.env.SHEETS_WEBHOOK_URL) {
+      const siteUrl = (process.env.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+      const result = await sendToSheets(msg, siteUrl);
       const all = store.read('messages', []);
       const saved = all.find((m) => m.id === msg.id);
       if (saved) { saved.sheets = result; store.write('messages', all); }

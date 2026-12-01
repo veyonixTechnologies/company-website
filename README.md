@@ -145,37 +145,22 @@ npm run build
 
 This adds the shared header and footer to each page and writes the finished pages to `public/`. Do not edit `public/*.html` directly, because the next build replaces them.
 
-## Internship applications and Google Sheets
+## Where form details are saved, and Google Sheets
 
-Internship applications are always saved on the server and appear in the admin panel under **Messages > Internships**. They can also be copied to a Google Sheet. The copy is sent by the server, so no Google address or key is ever visible in the browser.
+Every internship application, service booking and contact message is always saved on the server and appears in the admin panel (`/admin`) under **Messages**, with its attached files. Visitors see their own applications and bookings under **My account**.
 
-1. Create a Google Sheet. Open **Extensions > Apps Script** and replace the code with:
+Each one can also be copied to a Google Sheet, with one tab per kind: **Internship applications**, **Service bookings** and **Contact messages**. Every detail from the form becomes a column: date and time (Indian time), reference, name, email, phone, all form fields, the message, and attached file names with a download link that works after signing in to the admin panel. The copy is sent by the server, so no Google address or key is ever visible in the browser.
 
-```js
-const SECRET = 'replace-with-a-long-random-text';
-
-function clean(v) {
-  v = v == null ? '' : String(v);
-  return /^[=+\-@]/.test(v) ? "'" + v : v; // stop text being read as a formula
-}
-
-function doPost(e) {
-  const d = JSON.parse(e.postData.contents);
-  if (d.secret !== SECRET) return ContentService.createTextOutput('forbidden');
-  const book = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = book.getSheetByName('Applications') || book.insertSheet('Applications');
-  if (sheet.getLastRow() === 0) {
-    sheet.appendRow(['Submitted', 'Name', 'Email', 'Phone', 'Area', 'College', 'Course', 'Year', 'Resume', 'About']);
-  }
-  sheet.appendRow([d.submittedAt, d.name, d.email, d.phone, d.area, d.college, d.course, d.year, d.resume, d.message].map(clean));
-  return ContentService.createTextOutput(JSON.stringify({ ok: true })).setMimeType(ContentService.MimeType.JSON);
-}
-```
-
-2. Click **Deploy > New deployment**, choose **Web app**, set **Execute as: Me** and **Who has access: Anyone**, then deploy and copy the web app URL.
-3. On the server, set two environment variables and restart:
+1. Open the Google Sheet. Click **Extensions > Apps Script**, delete the sample code, and paste in everything from [`scripts/google-sheets.gs`](scripts/google-sheets.gs).
+2. In the pasted code, change `replace-with-a-long-random-text` to your own long random text (a password nobody else knows). Click **Save**.
+3. Click **Deploy > New deployment**, click the gear and choose **Web app**. Set **Execute as: Me** and **Who has access: Anyone**, then click **Deploy**. Allow the permissions Google asks for, and copy the **Web app URL** (it ends in `/exec`).
+4. In Vercel, open the project > **Settings > Environment Variables** and add:
    - `SHEETS_WEBHOOK_URL`: the web app URL
-   - `SHEETS_WEBHOOK_SECRET`: the same text you put in `SECRET`
+   - `SHEETS_WEBHOOK_SECRET`: the same text you put in the code
+   - Optional `SITE_URL`: your website address, for example `https://veyonixtechnologies.in`, used in the file download links
+5. Redeploy (**Deployments > ... > Redeploy**). Send a test application: a new row appears within a few seconds.
+
+"Anyone" only means the website's server can send rows to the script. Rows are only added when the secret matches, and nobody can read the sheet unless you share it.
 
 In PowerShell, for a local test:
 
@@ -183,7 +168,7 @@ In PowerShell, for a local test:
 $env:SHEETS_WEBHOOK_URL="https://script.google.com/macros/s/.../exec"; $env:SHEETS_WEBHOOK_SECRET="your-secret"; npm start
 ```
 
-Each application in the admin panel shows whether it was copied to Google Sheets.
+Each message in the admin panel shows whether it was copied to Google Sheets. If you change the script later, use **Deploy > Manage deployments > Edit > New version** so the URL stays the same.
 
 ## Where data is stored
 
