@@ -462,20 +462,33 @@ async function ensureAdmin() {
   console.log(`Admin account "${username}" created.`);
 }
 
-const ready = (async () => {
+async function initSite() {
   await store.init();
   content = loadContent();
   await ensureAdmin();
   secrets();
   await store.flush();
-})();
+}
+
+let readyPromise = null;
+function ensureReady() {
+  if (!readyPromise) {
+    readyPromise = initSite().catch((err) => {
+      readyPromise = null;
+      throw err;
+    });
+  }
+  return readyPromise;
+}
+
+const ready = ensureReady();
 ready.catch((err) => console.error('Could not load site data:', err));
 
 /* Before each request: wait for startup, pick up changes saved by other server
    instances, and make sure every save has finished before the response is sent. */
 app.use(async (req, res, next) => {
   try {
-    await ready;
+    await ensureReady();
     if (await store.refresh()) content = loadContent();
   } catch (err) {
     return next(err);
@@ -565,9 +578,18 @@ const SHEET_COLUMNS = {
 };
 const MESSAGE_LABEL = { internship: 'About the applicant', booking: 'Project details', contact: 'Message' };
 
+function redactSecret(text, secret) {
+  const s = String(text || '');
+  return secret ? s.split(secret).join('[REDACTED]') : s;
+}
+
 async function sendToSheets(msg, siteUrl) {
-  const url = process.env.SHEETS_WEBHOOK_URL;
+  const url = (process.env.SHEETS_WEBHOOK_URL || '').trim();
   if (!url) return null;
+  const secret = (process.env.SHEETS_WEBHOOK_SECRET || '').trim();
+  if (!secret) {
+    console.warn('SHEETS_WEBHOOK_SECRET is not set; Google Sheets webhook may reject the request.');
+  }
   const f = msg.fields || {};
   const files = (msg.attachments || []).map((a) => `${a.name} (${siteUrl}/api/admin/attachments/${a.id})`).join('\n');
   const row = [
@@ -580,19 +602,42 @@ async function sendToSheets(msg, siteUrl) {
     [MESSAGE_LABEL[msg.type], msg.message],
   ];
   if (msg.type !== 'contact') row.push(['Attached files (open after signing in to the admin panel)', files]);
-  const payload = { secret: process.env.SHEETS_WEBHOOK_SECRET || '', type: msg.type, sheet: SHEET_TABS[msg.type], row };
+  const payload = {
+    secret,
+    applicationId: msg.id,
+    type: msg.type,
+    sheet: SHEET_TABS[msg.type],
+    row,
+  };
   try {
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
       redirect: 'follow',
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(8000),
     });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const text = await res.text();
+    if (!res.ok) {
+      const preview = redactSecret(text.replace(/\s+/g, ' ').trim().slice(0, 160), secret);
+      throw new Error(`HTTP ${res.status}${preview ? ': ' + preview : ''}`);
+    }
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      const preview = redactSecret(text.replace(/\s+/g, ' ').trim().slice(0, 160), secret);
+      throw new Error(`Expected JSON response (HTTP ${res.status}), got: ${preview || '(empty body)'}`);
+    }
+    if (!data || data.ok !== true) {
+      const detail = data && (data.error || data.message)
+        ? redactSecret(String(data.error || data.message), secret)
+        : 'response JSON did not contain ok: true';
+      throw new Error(`Google Sheets webhook rejected request: ${detail}`);
+    }
     return 'sent';
   } catch (err) {
-    console.error('Could not copy the ' + msg.type + ' form to Google Sheets:', err.message);
+    console.error('Could not copy the ' + msg.type + ' form to Google Sheets:', redactSecret(err && err.message ? err.message : err, secret));
     return 'failed';
   }
 }
@@ -701,12 +746,18 @@ app.post('/api/messages', smallJson, async (req, res, next) => {
 
     // Copy every form to Google Sheets. Done before replying so the copy is not
     // cut off on serverless hosts; the request times out after a few seconds.
-    if (process.env.SHEETS_WEBHOOK_URL) {
-      const siteUrl = (process.env.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
-      const result = await sendToSheets(msg, siteUrl);
-      const all = store.read('messages', []);
-      const saved = all.find((m) => m.id === msg.id);
-      if (saved) { saved.sheets = result; store.write('messages', all); }
+    if ((process.env.SHEETS_WEBHOOK_URL || '').trim()) {
+      try {
+        const siteUrl = (process.env.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+        const result = await sendToSheets(msg, siteUrl);
+        if (result) {
+          const all = store.read('messages', []);
+          const saved = all.find((m) => m.id === msg.id);
+          if (saved) { saved.sheets = result; store.write('messages', all); }
+        }
+      } catch (sheetsErr) {
+        console.error('Google Sheets sync error:', sheetsErr && sheetsErr.message ? sheetsErr.message : sheetsErr);
+      }
     }
     res.json({ ok: true, id: msg.id });
   } catch (err) { next(err); }
