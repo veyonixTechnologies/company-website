@@ -166,8 +166,11 @@
   }
 
   async function loadSite() { site = await api('GET', '/api/admin/content'); }
+  let statuses = {};
   async function loadMessages() {
-    messages = await api('GET', '/api/admin/messages');
+    const data = await api('GET', '/api/admin/messages');
+    messages = data.messages || [];
+    statuses = data.statuses || {};
     updateBadge();
   }
   function updateBadge() {
@@ -213,6 +216,7 @@
     if (view === 'tech') return renderTech(host);
     if (view === 'text') return renderText(host);
     if (view === 'messages') return renderMessages(host);
+    if (view === 'users') return renderUsers(host);
     if (view === 'settings') return renderSettings(host);
     if (view === 'account') return renderAccount(host);
     location.hash = 'dashboard';
@@ -335,6 +339,20 @@
 
   /* ---------- dashboard ---------- */
 
+  function mailNotice() {
+    return el('div', { className: 'panel' }, [
+      el('h2', { text: 'Email verification is off' }),
+      el('p', { className: 'muted', text: 'No email service is set up on the server, so visitors can apply and book without verifying their email, and "Forgot password" is not available. To turn it on, set SMTP_HOST, SMTP_USER and SMTP_PASS (a Gmail App Password works) or RESEND_API_KEY in Vercel > Settings > Environment Variables and redeploy. See the README.' }),
+    ]);
+  }
+
+  function googleNotice() {
+    return el('div', { className: 'panel' }, [
+      el('h2', { text: 'Google sign-in is off' }),
+      el('p', { className: 'muted', text: 'To show "Continue with Google" on the website, create an OAuth client in Google Cloud and set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Vercel > Settings > Environment Variables, then redeploy. See the README.' }),
+    ]);
+  }
+
   function renderDashboard(host) {
     const projects = site.projects;
     const published = projects.filter((p) => p.published !== false);
@@ -354,6 +372,8 @@
       tile(site.team.length, 'Team members', 'team'),
       tile(site.chatKnowledge.length, 'Chatbot answers', 'chatbot'),
     ]));
+    if (site.mailMode === 'off') host.appendChild(mailNotice());
+    if (!site.googleEnabled) host.appendChild(googleNotice());
     host.appendChild(el('div', { className: 'panel' }, [
       el('h2', { text: 'Chatbot' }),
       el('p', { className: 'muted', text: site.aiEnabled
@@ -575,7 +595,7 @@
     },
     softwareServices: {
       title: 'Software services', singular: 'software service',
-      intro: 'Shown on the Software page and in the list on the Home page.',
+      intro: 'Shown on the Services page, in the list on the Home page and in the Book a Service form.',
       fields: [
         { key: 'title', label: 'Service name', required: true },
         { key: 'description', label: 'Description', type: 'textarea', full: true },
@@ -584,7 +604,7 @@
     },
     hardwareServices: {
       title: 'Hardware services', singular: 'hardware service',
-      intro: 'Shown on the Hardware page and in the list on the Home page.',
+      intro: 'Shown on the Services page, in the list on the Home page and in the Book a Service form.',
       fields: [
         { key: 'title', label: 'Service name', required: true },
         { key: 'description', label: 'Description', type: 'textarea', full: true },
@@ -765,13 +785,13 @@
   /* ---------- tools and technologies ---------- */
 
   function renderTech(host) {
-    host.appendChild(viewHead('Tools and technologies', 'Shown on the Software and Hardware pages. Write one item per line.'));
+    host.appendChild(viewHead('Tools and technologies', 'Shown in the "Tools and platforms we work with" section on the homepage. Write one item per line.'));
     const form = el('form', { className: 'panel' });
     const sw = el('textarea', { id: 't-sw', value: site.softwareTech.join('\n'), rows: '12' });
     const hw = el('textarea', { id: 't-hw', value: site.hardwareTech.join('\n'), rows: '12' });
     form.appendChild(el('div', { className: 'form-grid' }, [
-      el('div', { className: 'f' }, [el('label', { for: 't-sw', text: 'Software page' }), sw]),
-      el('div', { className: 'f' }, [el('label', { for: 't-hw', text: 'Hardware page' }), hw]),
+      el('div', { className: 'f' }, [el('label', { for: 't-sw', text: 'Software' }), sw]),
+      el('div', { className: 'f' }, [el('label', { for: 't-hw', text: 'Hardware' }), hw]),
     ]));
     const save = el('button', { type: 'submit', className: 'btn btn-primary', text: 'Save' });
     form.appendChild(el('div', { className: 'form-actions' }, [save]));
@@ -934,7 +954,7 @@
   const FIELD_LABELS = {
     category: 'Service type', service: 'Service', organisation: 'Organisation', budget: 'Budget',
     timeline: 'Timeline', date: 'Preferred date', topic: 'Topic', subject: 'Subject',
-    area: 'Internship area', college: 'College', course: 'Course', year: 'Year of study', mode: 'Mode', resume: 'Resume',
+    area: 'Internship area', college: 'College', course: 'Course', year: 'Year of study', mode: 'Mode', resume: 'Portfolio link',
   };
 
   function renderMessages(host) {
@@ -945,7 +965,7 @@
         try { await loadMessages(); draw(); toast('Messages updated.'); } catch (err) { toast(err.message, true); }
       },
     });
-    host.appendChild(viewHead('Messages', 'Booking requests and contact form messages sent from the website.', refresh));
+    host.appendChild(viewHead('Messages', 'Internship applications, booking requests and contact messages. Set a status on applications and bookings: the applicant sees it in their account.', refresh));
     const seg = el('div', { className: 'seg', role: 'group', 'aria-label': 'Filter messages' });
     [['all', 'All'], ['unread', 'Unread'], ['booking', 'Bookings'], ['internship', 'Internships'], ['contact', 'Contact']].forEach(([v, l]) => {
       seg.appendChild(el('button', {
@@ -975,6 +995,15 @@
         const fieldEls = Object.entries(m.fields).map(([k, v]) => el('span', null, [el('b', { text: (FIELD_LABELS[k] || k) + ': ' }),
           k === 'resume' && /^https?:\/\//.test(v) ? el('a', { href: v, target: '_blank', rel: 'noopener noreferrer', text: 'Open link' }) : v]));
         if (m.sheets) fieldEls.push(el('span', null, [el('b', { text: 'Google Sheets: ' }), m.sheets === 'sent' ? 'copied' : 'not copied (check server log)']));
+        if (m.userId) fieldEls.push(el('span', null, [el('b', { text: 'Account: ' }), 'signed in as ' + m.email]));
+        let statusCtl = null;
+        if (statuses[m.type]) {
+          const sel = el('select', { className: 'status-select', 'aria-label': 'Status' },
+            Object.entries(statuses[m.type]).map(([v, l]) => el('option', { value: v, text: l })));
+          sel.value = m.status || 'received';
+          sel.addEventListener('change', () => setStatus(m, sel.value, sel));
+          statusCtl = el('label', { className: 'status-ctl' }, [el('span', { text: 'Status' }), sel]);
+        }
         list.appendChild(el('article', { className: 'msg' + (m.read ? '' : ' unread') }, [
           el('div', { className: 'msg-head' }, [
             el('div', null, [
@@ -989,7 +1018,15 @@
           ]),
           fieldEls.length ? el('div', { className: 'msg-fields' }, fieldEls) : null,
           el('p', { className: 'msg-body', text: m.message }),
+          (m.attachments && m.attachments.length) ? el('div', { className: 'msg-files' }, [
+            el('b', { text: 'Attached files' }),
+            el('ul', null, m.attachments.map((a) => el('li', null, [
+              el('a', { href: '/api/admin/attachments/' + encodeURIComponent(a.id), download: a.name, text: a.name }),
+              el('span', { text: a.size < 1048576 ? Math.max(1, Math.round(a.size / 1024)) + ' KB' : (a.size / 1048576).toFixed(1) + ' MB' }),
+            ]))),
+          ]) : null,
           el('div', { className: 'msg-actions' }, [
+            statusCtl,
             el('a', { className: 'btn btn-primary btn-sm', href: 'mailto:' + m.email + '?subject=' + encodeURIComponent(subject), text: 'Reply by email' }),
             el('button', { type: 'button', className: 'btn btn-secondary btn-sm', text: m.read ? 'Mark as unread' : 'Mark as read', onclick: () => setRead(m, !m.read) }),
             el('button', { type: 'button', className: 'btn btn-danger btn-sm', text: 'Delete', onclick: () => del(m) }),
@@ -1007,8 +1044,19 @@
       } catch (err) { toast(err.message, true); }
     }
 
+    async function setStatus(m, status, sel) {
+      sel.disabled = true;
+      try {
+        const updated = await api('PATCH', '/api/admin/messages/' + encodeURIComponent(m.id), { status });
+        messages = messages.map((x) => (x.id === m.id ? updated : x));
+        updateBadge();
+        draw();
+        toast('Status updated. The applicant can see it in their account.');
+      } catch (err) { sel.value = m.status || 'received'; sel.disabled = false; toast(err.message, true); }
+    }
+
     async function del(m) {
-      if (!confirm(`Delete the message from ${m.name}? This cannot be undone.`)) return;
+      if (!confirm(`Delete the message from ${m.name}? This cannot be undone.` + (m.type === 'internship' ? ' The applicant will be able to apply again.' : ''))) return;
       try {
         await api('DELETE', '/api/admin/messages/' + encodeURIComponent(m.id));
         messages = messages.filter((x) => x.id !== m.id);
@@ -1019,6 +1067,85 @@
     }
 
     draw();
+  }
+
+  /* ---------- visitor accounts ---------- */
+
+  function renderUsers(host) {
+    const refresh = el('button', { type: 'button', className: 'btn btn-secondary', text: 'Refresh', onclick: () => load(true) });
+    host.appendChild(viewHead('Visitor accounts', 'People who created an account to apply for an internship or book a service. Visitors can reset a forgotten password themselves by email; you can also reset it here, or delete an account. Deleting an account keeps the messages it sent.', refresh));
+    if (site.mailMode === 'off') host.appendChild(mailNotice());
+    const search = el('input', { type: 'search', placeholder: 'Search by name, email or phone', 'aria-label': 'Search accounts', className: 'search-input' });
+    host.appendChild(el('div', { style: 'margin-bottom:16px;max-width:420px' }, [search]));
+    const list = el('div', { className: 'list' });
+    host.appendChild(list);
+    let users = [];
+
+    function draw() {
+      const q = search.value.trim().toLowerCase();
+      const shown = users.filter((u) => !q || [u.name, u.email, u.phone].join(' ').toLowerCase().includes(q));
+      list.textContent = '';
+      if (!shown.length) {
+        list.appendChild(el('div', { className: 'empty-state', text: users.length ? 'No accounts match your search.' : 'No visitor accounts yet.' }));
+        return;
+      }
+      shown.forEach((u) => {
+        const joined = new Date(u.createdAt).toLocaleDateString(undefined, { dateStyle: 'medium' });
+        const meta = [u.email + (u.google ? ' (Google)' : u.emailVerified ? ' (verified)' : ' (not verified)'), u.phone || 'No phone yet', 'Joined ' + joined,
+          u.internships ? 'Internship application sent' : '', u.bookings ? u.bookings + ' booking' + (u.bookings > 1 ? 's' : '') : ''].filter(Boolean).join(' | ');
+        list.appendChild(el('div', { className: 'row' }, [
+          el('div', { className: 'thumb round' }, [initials(u.name)]),
+          el('div', { className: 'row-main' }, [el('div', { className: 'row-title', text: u.name }), el('div', { className: 'row-meta', text: meta })]),
+          el('div', { className: 'row-actions' }, [
+            u.emailVerified ? null : el('button', { type: 'button', className: 'btn btn-secondary btn-sm', text: 'Mark verified', onclick: () => markVerified(u) }),
+            el('button', { type: 'button', className: 'btn btn-secondary btn-sm', text: 'Reset password', onclick: () => reset(u) }),
+            iconBtn('trash', 'Delete account', () => remove(u)),
+          ]),
+        ]));
+      });
+    }
+
+    async function load(announce) {
+      try {
+        users = await api('GET', '/api/admin/users');
+        draw();
+        if (announce) toast('Accounts updated.');
+      } catch (err) { toast(err.message, true); }
+    }
+
+    async function markVerified(u) {
+      if (!confirm(`Mark ${u.email} as verified? Only do this if you have confirmed the address belongs to ${u.name}.`)) return;
+      try {
+        await api('POST', '/api/admin/users/' + encodeURIComponent(u.id) + '/verify', {});
+        u.emailVerified = true;
+        draw();
+        toast('Email marked as verified.');
+      } catch (err) { toast(err.message, true); }
+    }
+
+    async function reset(u) {
+      const pw = prompt(`Set a new temporary password for ${u.name} (at least 8 characters). Share it with them privately and ask them to change it from their account.`);
+      if (pw === null) return;
+      if (pw.length < 8) { toast('The password must be at least 8 characters.', true); return; }
+      try {
+        await api('POST', '/api/admin/users/' + encodeURIComponent(u.id) + '/password', { password: pw });
+        toast('Password reset. They have been signed out on all devices.');
+      } catch (err) { toast(err.message, true); }
+    }
+
+    async function remove(u) {
+      if (!confirm(`Delete the account of ${u.name} (${u.email})? They will no longer be able to sign in. Their messages are kept. This cannot be undone.`)) return;
+      try {
+        await api('DELETE', '/api/admin/users/' + encodeURIComponent(u.id));
+        users = users.filter((x) => x.id !== u.id);
+        draw();
+        toast('Account deleted.');
+      } catch (err) { toast(err.message, true); }
+    }
+
+    search.addEventListener('input', draw);
+    list.appendChild(el('div', { className: 'empty-state', text: 'Loading...' }));
+    load(false);
   }
 
   /* ---------- account ---------- */

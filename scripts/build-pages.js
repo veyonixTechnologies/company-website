@@ -26,6 +26,7 @@ const PAGES = {
   contact: { path: '/contact.html', title: 'Contact Us | Veyonix Technologies', desc: 'Contact Veyonix Technologies for business, software, hardware, collaboration and internship enquiries.' },
   privacy: { path: '/privacy.html', title: 'Privacy Policy | Veyonix Technologies', desc: 'How Veyonix Technologies collects, uses and protects the personal information you send through our contact, booking and internship forms.' },
   terms: { path: '/terms.html', title: 'Terms and Conditions | Veyonix Technologies', desc: 'The terms and conditions for using the Veyonix Technologies website, including enquiries, intellectual property, acceptable use and liability.' },
+  account: { path: '/account.html', title: 'My Account | Veyonix Technologies', desc: 'Sign in or create a free Veyonix Technologies account to apply for an internship, book a service and follow the status of your requests.', noindex: true },
   404: { path: '/404.html', title: 'Page Not Found | Veyonix Technologies', desc: 'The page you are looking for does not exist or has moved. Go to the Veyonix Technologies home page or contact us.', noindex: true },
 };
 

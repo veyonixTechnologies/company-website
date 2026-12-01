@@ -39,6 +39,13 @@
     get(key) { try { return JSON.parse(sessionStorage.getItem(key)); } catch (_) { return null; } },
     set(key, value) { try { sessionStorage.setItem(key, JSON.stringify(value)); } catch (_) { /* storage unavailable */ } },
   };
+  /* Kept between visits, so pages can draw instantly from the last known content. */
+  const keep = {
+    get(key) { try { return JSON.parse(localStorage.getItem(key)); } catch (_) { return null; } },
+    set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) { /* storage unavailable */ } },
+    del(key) { try { localStorage.removeItem(key); } catch (_) { /* storage unavailable */ } },
+  };
+  const API_HEADERS = { 'Content-Type': 'application/json', 'X-Requested-With': 'veyonix' };
 
   /* ---------- Navigation ---------- */
   const toggle = $('.nav-toggle');
@@ -185,7 +192,7 @@
         statusBadge(p),
       ]),
       el('div', { className: 'project-body' }, [
-        el('span', { className: 'project-cat', text: CATEGORY[p.category] || '' }),
+        el('span', { className: 'project-cat', text: (p.techCategory || '').split('/')[0].trim() || CATEGORY[p.category] || '' }),
         el('h3', null, [el('a', { href: url, text: p.title })]),
         el('p', { text: p.summary || '' }),
         el('div', { className: 'project-actions' }, [el('a', { className: 'btn btn-primary btn-sm', href: url, text: 'View Project Details' })]),
@@ -198,6 +205,8 @@
     $$('[data-projects]').forEach((box) => {
       const scope = box.getAttribute('data-projects');
       let list = all;
+      // Projects that are both software and hardware appear in both sections.
+      if (scope === 'software' || scope === 'hardware') list = all.filter((p) => p.category === scope || p.category === 'both');
       if (scope === 'featured') {
         list = all.filter((p) => p.featured);
         if (!list.length) list = all.slice(0, 3);
@@ -221,6 +230,10 @@
       hardware: all.filter((p) => p.category === 'hardware' || p.category === 'both').length,
     };
     $$('[data-stat]').forEach((n) => { n.textContent = String(counts[n.getAttribute('data-stat')] || 0); });
+    $$('.proj-count').forEach((box) => {
+      const n = counts[$('[data-stat]', box).getAttribute('data-stat')] || 0;
+      box.lastChild.textContent = n === 1 ? ' project' : ' projects';
+    });
   }
 
   /* Screenshot viewer */
@@ -260,6 +273,9 @@
     const pp = (k) => $('[data-pp="' + k + '"]', page);
     const slug = new URLSearchParams(location.search).get('p') || '';
     const p = (data.projects || []).find((x) => x.slug === slug);
+
+    // Drawn again when fresher content arrives, so start from empty containers.
+    ['status', 'actions', 'preview', 'objectives', 'features', 'screenshots', 'facts'].forEach((k) => { pp(k).textContent = ''; });
 
     if (!p) {
       document.title = 'Project not found | Veyonix Technologies';
@@ -391,8 +407,10 @@
 
   /* ---------- Chat assistant ---------- */
 
+  let chatStarted = false;
   function initChat(config) {
-    if (!config || !config.enabled) return;
+    if (!config || !config.enabled || chatStarted) return;
+    chatStarted = true;
     const name = config.name || 'VEYONIX AI ASSISTANT';
     let history = store.get('vx-chat') || [];
     let busy = false;
@@ -510,10 +528,24 @@
     initChat(data.chatbot);
   }
 
+  /* Draw at once from the copy saved on the last visit, then fetch the latest
+     content and redraw only if something changed. Pages never wait on the network. */
+  const cached = keep.get('vx-site');
+  let shown = '';
+  if (cached && cached.data) {
+    try { apply(cached.data); shown = cached.json; } catch (_) { shown = ''; }
+  }
+
   fetch('/api/site', { headers: { Accept: 'application/json' } })
-    .then((r) => (r.ok ? r.json() : Promise.reject(new Error('status ' + r.status))))
-    .then(apply)
+    .then((r) => (r.ok ? r.text() : Promise.reject(new Error('status ' + r.status))))
+    .then((json) => {
+      if (json === shown) return;
+      const data = JSON.parse(json);
+      apply(data);
+      keep.set('vx-site', { json, data });
+    })
     .catch(() => {
+      if (shown) return; // the saved copy is already on screen
       // Show a clear message instead of empty sections when the content could not be loaded.
       const msg = 'This content could not be loaded. Please check your connection and refresh the page.';
       $$('[data-projects], [data-team]').forEach((box) => box.setAttribute('data-empty', msg));
@@ -559,62 +591,683 @@
     return ok;
   }
 
-  $$('form[data-form]').forEach((form) => {
-    const status = $('.form-status', form);
-    const button = $('button[type="submit"]', form);
+  function addLoader(form) {
     form.appendChild(el('div', { className: 'form-loading', role: 'status', 'aria-live': 'polite' }, [
       el('div', { className: 'loader', 'aria-hidden': 'true' }, [el('i'), el('i'), el('i'), el('i'), el('i')]),
       el('span', { text: form.getAttribute('data-loading') || 'Sending...' }),
     ]));
-
     form.addEventListener('input', (e) => {
       const field = e.target.closest('.field');
       if (field) field.classList.remove('invalid');
     });
+  }
 
+  function setStatus(form, text, kind) {
+    const status = $('.form-status', form);
+    if (!status) return;
+    status.textContent = text || '';
+    status.className = 'form-status' + (kind ? ' ' + kind : '');
+  }
+
+  /* Validate, show the loading overlay, send JSON and return the reply. Throws with a readable message. */
+  async function submitForm(form, url, payload) {
+    setStatus(form, '');
+    if (!validate(form)) {
+      const bad = $('.field.invalid input, .field.invalid select, .field.invalid textarea', form);
+      if (bad) bad.focus();
+      return null;
+    }
+    const button = $('button[type="submit"]', form);
+    button.disabled = true;
+    form.classList.add('is-sending');
+    form.setAttribute('aria-busy', 'true');
+    try {
+      let res;
+      try {
+        res = await fetch(url, { method: 'POST', headers: API_HEADERS, credentials: 'same-origin', body: JSON.stringify(payload) });
+      } catch (_) {
+        throw Object.assign(new Error('Could not connect. Please check your internet connection and try again.'), { offline: true });
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong. Please try again.'), { status: res.status, data });
+      return data;
+    } finally {
+      button.disabled = false;
+      form.classList.remove('is-sending');
+      form.removeAttribute('aria-busy');
+    }
+  }
+
+  const formValues = (form) => {
+    const out = {};
+    new FormData(form).forEach((v, k) => { out[k] = String(v); });
+    return out;
+  };
+
+  /* ---------- Visitor accounts ---------- */
+
+  /* The last known account state is kept in this browser so the header and forms
+     appear instantly; it is checked with the server on every page. */
+  const account = {
+    me: keep.get('vx-me'),
+    google: keep.get('vx-google') === true, // is "Continue with Google" switched on?
+    set(me) {
+      if (me && typeof me.google === 'boolean' && me.google !== this.google) {
+        this.google = me.google;
+        keep.set('vx-google', me.google);
+      }
+      this.me = me && me.user ? me : null;
+      if (this.me) keep.set('vx-me', this.me); else keep.del('vx-me');
+      drawAccount();
+    },
+  };
+  const firstName = (n) => String(n || '').trim().split(/\s+/)[0] || 'Account';
+  const nextTarget = () => location.pathname + location.search + (location.hash || '');
+  const STATUS_TONE = { received: 'neutral', reviewing: 'info', contacted: 'info', 'in-progress': 'info', shortlisted: 'good', selected: 'good', completed: 'good', rejected: 'bad', declined: 'bad' };
+
+  function submissionRow(s) {
+    const date = new Date(s.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+    return el('li', { className: 'sub-row' }, [
+      el('div', null, [el('strong', { text: s.title }), el('span', {
+        text: 'Submitted ' + date + (s.files && s.files.length ? ' · ' + s.files.length + ' file' + (s.files.length > 1 ? 's' : '') + ' attached' : ''),
+        title: (s.files || []).join(', ') || null,
+      })]),
+      el('span', { className: 'pill ' + (STATUS_TONE[s.status] || 'neutral'), text: s.statusLabel }),
+    ]);
+  }
+
+  async function signOut() {
+    try { await fetch('/api/account/logout', { method: 'POST', headers: API_HEADERS, credentials: 'same-origin' }); } catch (_) { /* signed out locally anyway */ }
+    account.set(null);
+    if (current === 'account') location.replace('/account.html');
+  }
+
+  /* Header link, gated forms and the account page all follow the account state. */
+  function drawAccount() {
+    const me = account.me;
+    $$('[data-account-link]').forEach((a) => {
+      a.textContent = me ? firstName(me.user.name) : 'Sign in';
+      a.classList.toggle('is-signed-in', !!me);
+      a.setAttribute('aria-label', me ? 'My account (' + me.user.name + ')' : 'Sign in or create an account');
+      if (!me && current !== 'account') a.href = '/account.html?next=' + encodeURIComponent(nextTarget());
+      else a.href = '/account.html';
+    });
+
+    // "Continue with Google" buttons return to the right place after signing in.
+    $$('[data-google]').forEach((box) => { box.hidden = !account.google; });
+    $$('[data-google-btn]').forEach((a) => {
+      let next = safeNext();
+      const holder = a.closest('[id]');
+      if (current !== 'account') next = location.pathname + (holder ? '#' + holder.id : '');
+      a.href = '/api/account/google/start' + (next ? '?next=' + encodeURIComponent(next) : '');
+    });
+
+    // Internship and booking forms need an account.
+    $$('form[data-auth="required"]').forEach((form) => {
+      const type = form.getAttribute('data-form');
+      const gate = $('[data-auth-gate="' + type + '"]');
+      const bar = $('[data-auth-bar="' + type + '"]');
+      const done = $('[data-already="' + type + '"]');
+      const success = form.getAttribute('data-success-panel') ? $(form.getAttribute('data-success-panel')) : null;
+      if (success && !success.hidden) return; // just submitted: keep the confirmation on screen
+      $$('[data-auth-next]', gate || document.createElement('div')).forEach((a) => {
+        a.href = '/account.html?mode=' + a.getAttribute('data-auth-next') + '&next=' + encodeURIComponent(location.pathname + '#' + (form.closest('[id]') ? form.closest('[id]').id : ''));
+      });
+      const earlier = me && type === 'internship' ? me.submissions.find((s) => s.type === 'internship') : null;
+      const unverified = !!(me && me.verifyRequired && !earlier);
+      const verifyGate = $('[data-verify-gate="' + type + '"]');
+      if (verifyGate) {
+        verifyGate.hidden = !unverified;
+        if (me) $$('[data-verify-email]', verifyGate).forEach((n) => { n.textContent = me.user.email; });
+        const back = location.pathname + '#' + (form.closest('[id]') ? form.closest('[id]').id : '');
+        $$('[data-verify-link]', verifyGate).forEach((a) => { a.href = '/account.html?next=' + encodeURIComponent(back); });
+      }
+      if (gate) gate.hidden = !!me;
+      if (done) {
+        done.hidden = !earlier;
+        if (earlier) {
+          const list = $('[data-already-list]', done);
+          list.textContent = '';
+          list.appendChild(submissionRow(earlier));
+        }
+      }
+      form.hidden = !me || !!earlier || unverified;
+      if (bar) {
+        bar.hidden = !me || !!earlier || unverified;
+        if (me) { $('[data-bar-name]', bar).textContent = me.user.name; $('[data-bar-email]', bar).textContent = me.user.email; }
+      }
+      if (me) {
+        // Fill in the account details; the email always comes from the account.
+        const fill = (name, value, lock) => {
+          const input = $('[name="' + name + '"]', form);
+          if (!input) return;
+          if (lock) { input.value = value || ''; input.readOnly = true; }
+          else if (!input.value) input.value = value || '';
+        };
+        fill('name', me.user.name);
+        fill('email', me.user.email, true);
+        fill('phone', me.user.phone);
+      }
+    });
+
+    drawAccountPage();
+  }
+
+  /* Account page: sign in / create account, or the signed-in dashboard. */
+  function drawAccountPage() {
+    const page = $('[data-account-page]');
+    if (!page) return;
+    const me = account.me;
+    $('[data-auth-loading]', page).hidden = true;
+    $('[data-signed-out]', page).hidden = !!me;
+    $('[data-signed-in]', page).hidden = !me;
+    $('[data-account-title]').textContent = me ? 'Hello, ' + firstName(me.user.name) : 'Sign in to Veyonix';
+    $('[data-account-intro]').textContent = me
+      ? 'Follow the status of your internship application and service requests, and manage your details.'
+      : 'Sign in or create a free account to apply for an internship or book a service, and follow the status of your requests.';
+    if (!me) return;
+    const verify = $('[data-verify-form]', page);
+    if (verify) {
+      verify.hidden = !me.verifyRequired;
+      $('[data-verify-email]', verify).textContent = me.user.email;
+    }
+    const emailState = $('[data-email-state]', page);
+    if (emailState) {
+      emailState.textContent = me.user.emailVerified
+        ? 'Verified. Your email identifies your account and cannot be changed.'
+        : 'Your email identifies your account and cannot be changed.';
+    }
+    const list = $('[data-submissions]', page);
+    list.textContent = '';
+    if (!me.submissions.length) {
+      list.appendChild(el('li', { className: 'sub-empty', text: 'You have not applied for an internship or booked a service yet.' }));
+    } else {
+      me.submissions.forEach((s) => list.appendChild(submissionRow(s)));
+    }
+    const applied = me.submissions.some((s) => s.type === 'internship');
+    const applyBtn = $('[data-apply-btn]', page);
+    if (applyBtn) applyBtn.hidden = applied;
+    const profile = $('[data-profile-form]', page);
+    if (profile && !profile.contains(document.activeElement)) {
+      profile.elements.name.value = me.user.name;
+      profile.elements.phone.value = me.user.phone || '';
+      profile.elements.email.value = me.user.email;
+    }
+    // Accounts made with Google have no password until they set one.
+    const pwForm = $('[data-password-form]', page);
+    if (pwForm) {
+      const hasPw = me.user.hasPassword !== false;
+      $('[data-password-title]', pwForm).textContent = hasPw ? 'Change password' : 'Set a password';
+      $('[data-password-note]', pwForm).hidden = hasPw;
+      const cur = $('[data-current-field]', pwForm);
+      cur.hidden = !hasPw;
+      $('input', cur).required = hasPw;
+    }
+    if (emailState && me.user.google) emailState.textContent = 'Verified with Google. Your email identifies your account and cannot be changed.';
+    const since = $('[data-member-since]', page);
+    if (since) since.textContent = 'Member since ' + new Date(me.user.createdAt).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  }
+
+  /* Only same-site paths are accepted as a place to return to after signing in. */
+  function safeNext() {
+    const n = new URLSearchParams(location.search).get('next') || '';
+    return /^\/(?!\/)[A-Za-z0-9._~\/?#=&%-]*$/.test(n) && !n.startsWith('/account.html') ? n : '';
+  }
+
+  function initAccountPage() {
+    const page = $('[data-account-page]');
+    if (!page) return;
+    const tabs = $$('[data-tab]', page);
+    const showTab = (name) => {
+      tabs.forEach((t) => {
+        const on = t.getAttribute('data-tab') === name;
+        t.setAttribute('aria-selected', String(on));
+        t.tabIndex = on ? 0 : -1;
+      });
+      $$('[data-auth-form]', page).forEach((f) => { f.hidden = f.getAttribute('data-auth-form') !== name; });
+      page.setAttribute('data-mode', name);
+    };
+    tabs.forEach((t) => t.addEventListener('click', () => showTab(t.getAttribute('data-tab'))));
+    $$('[data-switch-tab]', page).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); showTab(a.getAttribute('data-switch-tab')); }));
+    showTab(new URLSearchParams(location.search).get('mode') === 'signup' ? 'signup' : 'login');
+
+    // Messages for a Google sign-in that did not complete (?error=...).
+    const GOOGLE_ERRORS = {
+      google_off: 'Google sign-in is not available yet. Please use your email instead.',
+      google_denied: 'Google sign-in was cancelled. You can try again or use your email.',
+      google_state: 'Your Google sign-in took too long or was interrupted. Please try again.',
+      google_email: 'Your Google account has no verified email address. Please use your email instead.',
+      google_failed: 'We could not sign you in with Google. Please try again or use your email.',
+    };
+    const gErr = new URLSearchParams(location.search).get('error');
+    if (gErr && GOOGLE_ERRORS[gErr]) {
+      setStatus($('[data-auth-form="login"]', page), GOOGLE_ERRORS[gErr], 'err');
+      const keepNext = safeNext();
+      history.replaceState(null, '', location.pathname + (keepNext ? '?next=' + encodeURIComponent(keepNext) : ''));
+    }
+
+    /* After signing in: go back to the page the visitor came from, unless the
+       email still needs verifying (the code box is on this page). */
+    const after = (data) => {
+      account.set(data);
+      const next = safeNext();
+      if (next && !data.verifyRequired) { location.assign(next); return; }
+      window.scrollTo(0, 0);
+      const verify = $('[data-verify-form]', page);
+      if (data.verifyRequired && verify) {
+        if (data.mailError) setStatus(verify, data.mailError, 'err');
+        const code = $('[name="code"]', verify);
+        if (code) code.focus({ preventScroll: true });
+      }
+    };
+
+    // Forgotten password: step 1 emails a code, step 2 sets the new password.
+    const forgot = $('[data-auth-form="forgot"]', page);
+    const forgotStep = $('[data-forgot-step]', page);
+    const forgotBtn = $('[data-forgot-btn]', page);
+    const setForgotStep = (two) => {
+      forgotStep.hidden = !two;
+      $$('input', forgotStep).forEach((i) => { i.required = two; });
+      forgotBtn.textContent = two ? 'Set new password' : 'Email me a code';
+      $('[data-forgot-intro]', page).textContent = two
+        ? 'If an account exists for this email, we have sent a 6-digit code to it. Enter the code and choose a new password.'
+        : 'Enter the email address of your account. We will email you a 6-digit code.';
+    };
+    if (forgot) {
+      setForgotStep(false);
+      addLoader(forgot);
+      forgot.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const v = formValues(forgot);
+        const two = !forgotStep.hidden;
+        if (two && v.password !== v.confirm) {
+          $('[name="confirm"]', forgot).closest('.field').classList.add('invalid');
+          return;
+        }
+        try {
+          if (!two) {
+            const data = await submitForm(forgot, '/api/account/forgot', { email: v.email });
+            if (!data) return;
+            setForgotStep(true);
+            setStatus(forgot, 'Check your email for the code. It expires in 15 minutes.', 'ok');
+            $('[name="code"]', forgot).focus();
+          } else {
+            const data = await submitForm(forgot, '/api/account/reset', { email: v.email, code: v.code, password: v.password });
+            if (!data) return;
+            forgot.reset();
+            setForgotStep(false);
+            after(data);
+          }
+        } catch (err) { setStatus(forgot, err.message, 'err'); }
+      });
+    }
+
+    // Email verification code.
+    const verifyForm = $('[data-verify-form]', page);
+    if (verifyForm) {
+      addLoader(verifyForm);
+      verifyForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          const data = await submitForm(verifyForm, '/api/account/verify', { code: formValues(verifyForm).code });
+          if (!data) return;
+          verifyForm.reset();
+          account.set(data);
+          const next = safeNext();
+          if (next) { location.assign(next); return; }
+          const panel = $('.panel-card', page);
+          setStatus(verifyForm, '');
+          if (panel) panel.scrollIntoView({ block: 'nearest' });
+        } catch (err) { setStatus(verifyForm, err.message, 'err'); }
+      });
+      const resend = $('[data-resend]', verifyForm);
+      resend.addEventListener('click', async () => {
+        resend.disabled = true;
+        try {
+          const res = await fetch('/api/account/verify/resend', { method: 'POST', headers: API_HEADERS, credentials: 'same-origin' });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || 'We could not send a new code.');
+          setStatus(verifyForm, 'A new code is on its way to ' + data.user.email + '.', 'ok');
+        } catch (err) {
+          setStatus(verifyForm, err.message === 'Failed to fetch' ? 'Could not connect. Please try again.' : err.message, 'err');
+        } finally {
+          setTimeout(() => { resend.disabled = false; }, 30000);
+        }
+      });
+    }
+
+    $$('[data-auth-form]', page).forEach((form) => {
+      const mode = form.getAttribute('data-auth-form');
+      if (mode === 'forgot') return;
+      addLoader(form);
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const v = formValues(form);
+        if (mode === 'signup' && v.password !== v.confirm) {
+          const f = $('[name="confirm"]', form).closest('.field');
+          f.classList.add('invalid');
+          $('[name="confirm"]', form).focus();
+          return;
+        }
+        try {
+          const data = await submitForm(form, '/api/account/' + mode, v);
+          if (!data) return;
+          form.reset();
+          after(data);
+        } catch (err) {
+          setStatus(form, err.message, 'err');
+          if (err.status === 409 && mode === 'signup') {
+            const email = v.email;
+            showTab('login');
+            $('[data-auth-form="login"] [name="email"]', page).value = email;
+            setStatus($('[data-auth-form="login"]', page), err.message, 'err');
+          }
+        }
+      });
+    });
+
+    const profile = $('[data-profile-form]', page);
+    if (profile) {
+      addLoader(profile);
+      profile.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          const res = await fetch('/api/account/profile', { method: 'PUT', headers: API_HEADERS, credentials: 'same-origin', body: JSON.stringify(formValues(profile)) });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || 'Your details could not be saved.');
+          account.set(data);
+          setStatus(profile, 'Your details have been saved.', 'ok');
+        } catch (err) { setStatus(profile, err.message === 'Failed to fetch' ? 'Could not connect. Please try again.' : err.message, 'err'); }
+      });
+    }
+
+    const pw = $('[data-password-form]', page);
+    if (pw) {
+      addLoader(pw);
+      pw.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const v = formValues(pw);
+        if (v.next !== v.confirm) {
+          $('[name="confirm"]', pw).closest('.field').classList.add('invalid');
+          return;
+        }
+        try {
+          const data = await submitForm(pw, '/api/account/password', { current: v.current, next: v.next });
+          if (!data) return;
+          pw.reset();
+          setStatus(pw, 'Password changed. You have been signed out on your other devices.', 'ok');
+        } catch (err) { setStatus(pw, err.message, 'err'); }
+      });
+    }
+
+    $$('[data-sign-out]').forEach((b) => b.addEventListener('click', signOut));
+  }
+
+  initAccountPage();
+  drawAccount();
+
+  // Check the account with the server (the saved state above is only a fast first guess).
+  fetch('/api/account/me', { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error('status ' + r.status))))
+    .then((me) => account.set(me))
+    .catch(() => {
+      if (!account.me) drawAccount();
+    });
+
+  /* ---------- "What can we build for you?" quick picks on Book a Service ---------- */
+  $$('[data-pick-category]').forEach((card) => card.addEventListener('click', () => {
+    const radio = $('input[name="category"][value="' + card.getAttribute('data-pick-category') + '"]');
+    if (radio) radio.checked = true;
+    const select = $('#b-service');
+    if (select) select.value = card.getAttribute('data-pick-service') || '';
+    $$('[data-pick-category]').forEach((c) => c.classList.toggle('is-picked', c === card));
+    const target = $('#request');
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));
+
+  /* ---------- File drop zones (resume, project documents) ---------- */
+
+  /* Each file uploads on its own as soon as it is chosen, with a progress bar, so
+     sending the form itself stays instant. The form then sends the file ids. */
+  const FILE_EXT = ['pdf', 'doc', 'docx', 'odt', 'rtf', 'txt', 'ppt', 'pptx', 'xls', 'xlsx', 'csv', 'png', 'jpg', 'jpeg', 'webp', 'zip'];
+  const FILE_MAX = 4 * 1024 * 1024;
+  const fmtSize = (n) => (n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1024 / 1024).toFixed(1) + ' MB');
+  const FILE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>';
+
+  function makeDropzone(zone) {
+    const input = $('input[type="file"]', zone);
+    const list = $('.dz-list', zone);
+    const note = $('.dz-error', zone);
+    const max = Number(zone.getAttribute('data-max')) || 3;
+    let items = [];
+
+    const showError = (text) => { note.textContent = text || ''; note.hidden = !text; };
+    const refresh = () => {
+      zone.classList.toggle('has-files', items.length > 0);
+      const count = $('.dz-count', zone);
+      if (count) count.textContent = items.length ? items.length + ' of ' + max + ' files' : '';
+    };
+
+    function remove(item) {
+      if (item.xhr) item.xhr.abort();
+      if (item.id) fetch('/api/account/attachments/' + item.id, { method: 'DELETE', headers: API_HEADERS, credentials: 'same-origin' }).catch(() => {});
+      items = items.filter((x) => x !== item);
+      item.li.remove();
+      refresh();
+    }
+
+    function upload(file) {
+      const ext = (file.name.split('.').pop() || '').toLowerCase();
+      if (!FILE_EXT.includes(ext)) { showError('"' + file.name + '" is not a supported file type.'); return; }
+      if (file.size > FILE_MAX) { showError('"' + file.name + '" is larger than 4 MB. Please compress it or send a smaller file.'); return; }
+      if (!file.size) { showError('"' + file.name + '" is empty.'); return; }
+      if (items.length >= max) { showError('You can attach up to ' + max + ' files.'); return; }
+
+      const bar = el('i');
+      const state = el('span', { className: 'dz-state', text: 'Uploading...' });
+      const item = { name: file.name, id: '', status: 'uploading', xhr: null };
+      const icon = el('span', { className: 'dz-file-icon' }); icon.innerHTML = FILE_ICON;
+      item.li = el('li', { className: 'dz-file is-uploading' }, [
+        icon,
+        el('div', { className: 'dz-file-main' }, [
+          el('div', { className: 'dz-file-top' }, [el('strong', { text: file.name }), el('span', { text: fmtSize(file.size) })]),
+          el('div', { className: 'dz-progress' }, [bar]),
+          state,
+        ]),
+        iconButton('close', 'Remove ' + file.name, () => remove(item), 'dz-remove'),
+      ]);
+      list.appendChild(item.li);
+      items.push(item);
+      refresh();
+
+      const xhr = new XMLHttpRequest();
+      item.xhr = xhr;
+      xhr.open('POST', '/api/account/attachments');
+      xhr.setRequestHeader('X-Requested-With', 'veyonix');
+      xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name));
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.onprogress = (e) => { if (e.lengthComputable) bar.style.width = Math.round((e.loaded / e.total) * 100) + '%'; };
+      xhr.onload = () => {
+        item.xhr = null;
+        let data = {};
+        try { data = JSON.parse(xhr.responseText); } catch (_) { /* not JSON */ }
+        if (xhr.status === 201 && data.id) {
+          item.id = data.id;
+          item.status = 'done';
+          item.li.classList.remove('is-uploading');
+          item.li.classList.add('is-done');
+          bar.style.width = '100%';
+          state.textContent = 'Uploaded';
+        } else {
+          item.status = 'error';
+          item.li.classList.remove('is-uploading');
+          item.li.classList.add('is-error');
+          state.textContent = data.error || (xhr.status === 413 ? 'This file is too large.' : 'Upload failed. Remove it and try again.');
+        }
+      };
+      xhr.onerror = () => {
+        item.xhr = null;
+        item.status = 'error';
+        item.li.classList.remove('is-uploading');
+        item.li.classList.add('is-error');
+        state.textContent = 'Upload failed. Check your connection, remove the file and try again.';
+      };
+      xhr.send(file);
+    }
+
+    function addFiles(fileList) {
+      showError('');
+      Array.from(fileList || []).forEach(upload);
+    }
+
+    input.addEventListener('change', () => { addFiles(input.files); input.value = ''; });
+    ['dragenter', 'dragover'].forEach((t) => zone.addEventListener(t, (e) => { e.preventDefault(); zone.classList.add('is-over'); }));
+    ['dragleave', 'dragend'].forEach((t) => zone.addEventListener(t, (e) => { if (!zone.contains(e.relatedTarget)) zone.classList.remove('is-over'); }));
+    zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('is-over'); addFiles(e.dataTransfer && e.dataTransfer.files); });
+
+    return {
+      busy: () => items.some((x) => x.status === 'uploading'),
+      failed: () => items.some((x) => x.status === 'error'),
+      ids: () => items.filter((x) => x.status === 'done').map((x) => x.id),
+      reset: () => { items.forEach((x) => x.li.remove()); items = []; showError(''); refresh(); },
+    };
+  }
+
+  const dropzones = new Map();
+  $$('[data-dropzone]').forEach((zone) => dropzones.set(zone, makeDropzone(zone)));
+  if (dropzones.size) {
+    // A file dropped next to the box should not open in the browser and leave the form.
+    ['dragover', 'drop'].forEach((t) => window.addEventListener(t, (e) => { if (!e.target.closest || !e.target.closest('[data-dropzone]')) e.preventDefault(); }));
+  }
+
+  /* ---------- Contact, booking and internship forms ---------- */
+
+  // A call can only be booked from today onwards.
+  $$('input[type="date"][data-min-today]').forEach((input) => {
+    const d = new Date();
+    input.min = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  });
+
+  $$('form[data-form]').forEach((form) => {
+    addLoader(form);
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      status.className = 'form-status';
-      if (!validate(form)) {
-        const bad = $('.field.invalid input, .field.invalid select, .field.invalid textarea', form);
-        if (bad) bad.focus();
-        return;
+      const payload = Object.assign({ type: form.getAttribute('data-form') }, formValues(form));
+      const zoneEl = $('[data-dropzone]', form);
+      const dz = zoneEl ? dropzones.get(zoneEl) : null;
+      if (dz) {
+        if (dz.busy()) { setStatus(form, 'Please wait until your files finish uploading.', 'err'); return; }
+        if (dz.failed()) { setStatus(form, 'One of your files did not upload. Remove it (or try again) before sending.', 'err'); return; }
+        payload.attachments = dz.ids();
       }
-      const payload = { type: form.getAttribute('data-form') };
-      new FormData(form).forEach((v, k) => { payload[k] = String(v); });
-
-      button.disabled = true;
-      form.classList.add('is-sending');
-      form.setAttribute('aria-busy', 'true');
       try {
-        const res = await fetch('/api/messages', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || 'Your message could not be sent.');
-        form.reset();
+        const data = await submitForm(form, '/api/messages', payload);
+        if (!data) return;
+        if (dz) dz.reset();
         const panelSel = form.getAttribute('data-success-panel');
         const panel = panelSel ? $(panelSel) : null;
+        form.reset();
         if (panel) {
           form.hidden = true;
+          const bar = $('[data-auth-bar="' + payload.type + '"]');
+          if (bar) bar.hidden = true;
           panel.hidden = false;
           panel.focus();
         } else {
-          status.textContent = form.getAttribute('data-success') || 'Thank you. Your message has been sent.';
-          status.className = 'form-status ok';
+          setStatus(form, form.getAttribute('data-success') || 'Thank you. Your message has been sent.', 'ok');
+        }
+        if (form.getAttribute('data-auth') === 'required') {
+          // Refresh the account so its list of requests includes this one.
+          fetch('/api/account/me', { credentials: 'same-origin' }).then((r) => r.json()).then((me) => {
+            account.me = me && me.user ? me : null;
+            if (account.me) keep.set('vx-me', account.me);
+            drawAccount();
+          }).catch(() => {});
         }
       } catch (err) {
-        status.textContent = err.message === 'Failed to fetch'
-          ? 'Your message could not be sent. Please check your connection, or contact us by email or WhatsApp.'
-          : err.message;
-        status.className = 'form-status err';
-      } finally {
-        button.disabled = false;
-        form.classList.remove('is-sending');
-        form.removeAttribute('aria-busy');
+        if (err.status === 401) { account.set(null); setStatus(form, ''); return; }
+        if (err.status === 403 && err.data && err.data.verify) {
+          fetch('/api/account/me', { credentials: 'same-origin' }).then((r) => r.json()).then((me) => account.set(me)).catch(() => {});
+        }
+        if (err.status === 409 && err.data && err.data.duplicate) {
+          fetch('/api/account/me', { credentials: 'same-origin' }).then((r) => r.json()).then((me) => account.set(me)).catch(() => {});
+        }
+        setStatus(form, err.offline ? 'Your message could not be sent. Please check your connection, or contact us by email or WhatsApp.' : err.message, 'err');
       }
     });
   });
+
+  /* ---------- 3D effects ----------
+     Kept light so pages never lag: only CSS transforms change (handled by the
+     graphics card), pointer work is batched to one update per frame, spinning
+     shapes stop when they are off screen, and nothing runs on touch screens or
+     when the visitor has asked for reduced motion. */
+  (function effects3d() {
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const mouse = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+    // Pause spinning shapes while they are off screen.
+    const spinners = $$('.hero-orbit, .proj-cube');
+    if (spinners.length && 'IntersectionObserver' in window) {
+      const io = new IntersectionObserver((entries) => {
+        entries.forEach((e) => e.target.classList.toggle('is-paused', !e.isIntersecting));
+      });
+      spinners.forEach((s) => io.observe(s));
+    }
+    if (calm || !mouse) return;
+
+    // Cards lean toward the pointer, with a soft light reflection.
+    document.documentElement.classList.add('can-tilt');
+    const SEL = '.project, .do-card, .pick-card, .track-card, .path-card, .member';
+    let card = null;
+    let last = null;
+    let frame = 0;
+    const draw = () => {
+      frame = 0;
+      if (!card || !last) return;
+      const r = card.getBoundingClientRect();
+      const x = Math.min(1, Math.max(0, (last.clientX - r.left) / r.width));
+      const y = Math.min(1, Math.max(0, (last.clientY - r.top) / r.height));
+      card.style.setProperty('--ry', ((x - 0.5) * 7).toFixed(2) + 'deg');
+      card.style.setProperty('--rx', ((0.5 - y) * 7).toFixed(2) + 'deg');
+      card.style.setProperty('--mx', (x * 100).toFixed(1) + '%');
+      card.style.setProperty('--my', (y * 100).toFixed(1) + '%');
+    };
+    const release = () => {
+      if (!card) return;
+      card.classList.remove('is-tilting');
+      ['--rx', '--ry', '--mx', '--my'].forEach((k) => card.style.removeProperty(k));
+      card = null;
+    };
+
+    // The home page visual leans gently with the pointer.
+    const scene = $('[data-parallax]');
+    const hero = scene && scene.closest('section');
+    let heroFrame = 0;
+    let heroPoint = null;
+    const drawHero = () => {
+      heroFrame = 0;
+      if (!heroPoint) { scene.style.setProperty('--px', '0'); scene.style.setProperty('--py', '0'); return; }
+      const r = hero.getBoundingClientRect();
+      scene.style.setProperty('--px', (((heroPoint.clientX - r.left) / r.width - 0.5) * 2).toFixed(3));
+      scene.style.setProperty('--py', (((heroPoint.clientY - r.top) / r.height - 0.5) * 2).toFixed(3));
+    };
+    if (hero) {
+      hero.addEventListener('pointermove', (e) => { heroPoint = e; if (!heroFrame) heroFrame = requestAnimationFrame(drawHero); }, { passive: true });
+      hero.addEventListener('pointerleave', () => { heroPoint = null; if (!heroFrame) heroFrame = requestAnimationFrame(drawHero); });
+    }
+
+    document.addEventListener('pointermove', (e) => {
+      const next = e.target instanceof Element ? e.target.closest(SEL) : null;
+      if (next !== card) {
+        release();
+        card = next;
+        if (card) card.classList.add('is-tilting');
+      }
+      last = e;
+      if (card && !frame) frame = requestAnimationFrame(draw);
+    }, { passive: true });
+    document.addEventListener('pointerleave', release);
+    window.addEventListener('blur', release);
+  })();
 })();

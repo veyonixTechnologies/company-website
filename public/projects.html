@@ -46,7 +46,8 @@
         </ul>
       </nav>
       <div class="nav-end">
-        <a href="/book.html" class="btn btn-primary btn-sm">Book a service</a>
+        <a href="/account.html" class="nav-account" data-account-link>Sign in</a>
+        <a href="/book.html" class="btn btn-primary btn-sm nav-cta">Book a Service</a>
         <button class="nav-toggle" type="button" aria-label="Open menu" aria-expanded="false">
           <svg class="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
           <svg class="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
@@ -57,23 +58,56 @@
 
   <main id="main">
     <section class="page-head dark bg-tech">
-      <div class="floaters" aria-hidden="true">
-        <span style="top:18%;left:62%">class Device:</span>
-        <span style="top:70%;left:80%">&lt;/&gt;</span>
-        <span style="top:30%;left:90%">5V</span>
-        <span style="top:80%;left:56%">sensor.read()</span>
-      </div>
+      <div class="floor3d" aria-hidden="true"></div>
       <div class="container">
         <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a> / Projects</nav>
         <span class="label">Our projects</span>
         <h1 data-text="projectsPage.title" data-label="Projects page: main heading">Software products and hardware innovations</h1>
         <p data-text="projectsPage.intro" data-label="Projects page: introduction">Applications and devices designed and built by our team, from roadside assistance and agricultural technology to renewable energy, smart automation and offline communication.</p>
+        <nav class="proj-switch" aria-label="Project categories">
+          <a href="#software">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg>
+            <span>Software projects</span><b data-stat="software">0</b>
+          </a>
+          <a href="#hardware">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>
+            <span>Hardware projects</span><b data-stat="hardware">0</b>
+          </a>
+        </nav>
       </div>
     </section>
 
-    <section class="section dark" id="projects">
+    <section class="section dark proj-zone" id="software">
       <div class="container">
-        <div data-projects="all"></div>
+        <header class="proj-group-head">
+          <div class="proj-cube" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg>
+          </div>
+          <div>
+            <span class="label">Software</span>
+            <h2 data-text="projectsPage.software.title" data-label="Projects page: software section heading">Software projects</h2>
+            <p data-text="projectsPage.software.text" data-label="Projects page: software section text">Web platforms, mobile apps and AI-powered systems that put data, services and automation in people's hands.</p>
+          </div>
+          <span class="proj-count"><b data-stat="software">0</b> projects</span>
+        </header>
+        <div data-projects="software" data-empty="Software projects will be listed here soon."></div>
+      </div>
+    </section>
+
+    <section class="section dark proj-zone proj-zone-hw bg-tech bg-pcb" id="hardware">
+      <div class="container">
+        <header class="proj-group-head">
+          <div class="proj-cube" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>
+          </div>
+          <div>
+            <span class="label">Hardware</span>
+            <h2 data-text="projectsPage.hardware.title" data-label="Projects page: hardware section heading">Hardware projects</h2>
+            <p data-text="projectsPage.hardware.text" data-label="Projects page: hardware section text">Embedded devices, IoT systems and smart automation, engineered from circuit board to finished prototype.</p>
+          </div>
+          <span class="proj-count"><b data-stat="hardware">0</b> projects</span>
+        </header>
+        <div data-projects="hardware" data-empty="Hardware projects will be listed here soon."></div>
       </div>
     </section>
 
@@ -111,6 +145,7 @@
             <li><a href="/projects.html">Projects</a></li>
             <li><a href="/internship.html">Internship</a></li>
             <li><a href="/contact.html">Contact Us</a></li>
+            <li><a href="/account.html">My account</a></li>
           </ul>
         </div>
         <div>
@@ -140,7 +175,6 @@
         <nav aria-label="Legal">
           <a href="/privacy.html">Privacy Policy</a>
           <a href="/terms.html">Terms and Conditions</a>
-          <a href="/admin/" rel="nofollow">Admin</a>
         </nav>
       </div>
     </div>

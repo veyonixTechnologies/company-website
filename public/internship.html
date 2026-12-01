@@ -46,7 +46,8 @@
         </ul>
       </nav>
       <div class="nav-end">
-        <a href="/book.html" class="btn btn-primary btn-sm">Book a service</a>
+        <a href="/account.html" class="nav-account" data-account-link>Sign in</a>
+        <a href="/book.html" class="btn btn-primary btn-sm nav-cta">Book a Service</a>
         <button class="nav-toggle" type="button" aria-label="Open menu" aria-expanded="false">
           <svg class="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
           <svg class="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
@@ -56,20 +57,71 @@
   </header>
 
   <main id="main">
-    <section class="page-head dark bg-tech">
-      <div class="floaters" aria-hidden="true">
-        <span style="top:20%;left:64%">print("hello")</span>
-        <span style="top:66%;left:84%">model.fit()</span>
-        <span style="top:82%;left:58%">&lt;div&gt;</span>
-        <span style="top:30%;left:90%">{ }</span>
-      </div>
+    <section class="page-head dark bg-tech hero-band">
       <div class="container">
         <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a> / Internship</nav>
-        <span class="label">Internship</span>
-        <h1 data-text="intern.title" data-label="Internship: main heading">Learn by working on real projects</h1>
-        <p data-text="intern.intro" data-label="Internship: introduction">Veyonix Technologies offers internships for students who want hands-on experience in software and emerging technology. Choose an area below and send your application.</p>
+        <span class="label">Internship programme</span>
+        <h1 data-text="intern.title" data-label="Internship: main heading">Build real technology. Start your tech career with Veyonix.</h1>
+        <p data-text="intern.intro" data-label="Internship: introduction">Step beyond the classroom. Work alongside our engineers on the kind of software, AI and IoT products we build every day, and leave with skills and project experience that set you apart.</p>
         <div class="btn-row">
           <a href="#apply" class="btn btn-primary">Apply now</a>
+          <a href="#tracks" class="btn btn-secondary">Explore the tracks</a>
+        </div>
+        <ul class="trust-row">
+          <li><strong>4 tracks</strong><span data-text="intern.trust.1" data-label="Internship: highlight 1">Web, AI, Machine Learning, Python</span></li>
+          <li><strong data-text="intern.trust.2" data-label="Internship: highlight 2">Real projects</strong><span data-text="intern.trust.2b" data-label="Internship: highlight 2 detail">Not just tutorials and exercises</span></li>
+          <li><strong data-text="intern.trust.3" data-label="Internship: highlight 3">One simple application</strong><span data-text="intern.trust.3b" data-label="Internship: highlight 3 detail">Apply online with your resume in minutes</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section" id="tracks">
+      <div class="container">
+        <div class="section-head">
+          <span class="label">Internship tracks</span>
+          <h2 data-text="intern.areas.title" data-label="Internship: areas heading">Choose the track that excites you</h2>
+          <p data-text="intern.areas.text" data-label="Internship: areas text">Each track focuses on practical skills used in real projects at Veyonix.</p>
+        </div>
+        <div class="track-grid">
+          <article class="track-card">
+            <div class="track-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3M7 9l-2 2 2 2M17 9l2 2-2 2"/></svg></div>
+            <h3>Web Development</h3>
+            <p data-text="intern.area.web" data-label="Internship: Web Development text">Build responsive websites and web applications, from clean interfaces to the code behind them.</p>
+            <div class="tags"><span>HTML and CSS</span><span>JavaScript</span><span>React</span><span>Node.js</span></div>
+          </article>
+          <article class="track-card">
+            <div class="track-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg></div>
+            <h3>Artificial Intelligence</h3>
+            <p data-text="intern.area.ai" data-label="Internship: Artificial Intelligence text">Create AI-powered features such as assistants and smart automation, and learn how they work in real products.</p>
+            <div class="tags"><span>Python</span><span>AI APIs</span><span>Prompt design</span><span>Automation</span></div>
+          </article>
+          <article class="track-card">
+            <div class="track-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7 6.8l3.2 4M7 17.2l3.2-4M14 11l3.2-4M14 13l3.2 4"/></svg></div>
+            <h3>Machine Learning</h3>
+            <p data-text="intern.area.ml" data-label="Internship: Machine Learning text">Prepare real data, train models that predict and classify, and measure how well they perform.</p>
+            <div class="tags"><span>pandas</span><span>NumPy</span><span>scikit-learn</span><span>Data analysis</span></div>
+          </article>
+          <article class="track-card">
+            <div class="track-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></div>
+            <h3>Python Development</h3>
+            <p data-text="intern.area.python" data-label="Internship: Python Development text">Write Python programs, scripts and tools that automate tasks and connect systems together.</p>
+            <div class="tags"><span>Python</span><span>APIs</span><span>Scripting</span><span>Git</span></div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section alt">
+      <div class="container">
+        <div class="section-head">
+          <span class="label">Why intern with us</span>
+          <h2 data-text="intern.gain.title" data-label="Internship: benefits heading">Experience that goes beyond the classroom</h2>
+        </div>
+        <div class="gain-grid">
+          <div class="gain"><span class="gain-no">01</span><h3>Real-world projects</h3><p data-text="intern.gain.1" data-label="Internship: benefit 1">Contribute to the kind of work we do across software, AI and IoT, not made-up exercises.</p></div>
+          <div class="gain"><span class="gain-no">02</span><h3>Learn from our team</h3><p data-text="intern.gain.2" data-label="Internship: benefit 2">Work with the engineers who build our products and get feedback on your work.</p></div>
+          <div class="gain"><span class="gain-no">03</span><h3>Industry workflow</h3><p data-text="intern.gain.3" data-label="Internship: benefit 3">Use the tools and habits of professional teams: version control, reviews and teamwork.</p></div>
+          <div class="gain"><span class="gain-no">04</span><h3>A stronger portfolio</h3><p data-text="intern.gain.4" data-label="Internship: benefit 4">Finish with work you can talk about confidently in interviews.</p></div>
         </div>
       </div>
     </section>
@@ -77,107 +129,185 @@
     <section class="section">
       <div class="container">
         <div class="section-head">
-          <span class="label">Internship areas</span>
-          <h2 data-text="intern.areas.title" data-label="Internship: areas heading">Choose your area</h2>
+          <span class="label">Selection process</span>
+          <h2 data-text="intern.steps.title" data-label="Internship: process heading">From application to your first day</h2>
         </div>
-        <div class="grid grid-4">
-          <article class="card"><span class="num">01</span><h3>Web Development</h3><p data-text="intern.area.web" data-label="Internship: Web Development text">Building websites and web applications.</p></article>
-          <article class="card"><span class="num">02</span><h3>Artificial Intelligence</h3><p data-text="intern.area.ai" data-label="Internship: Artificial Intelligence text">Working with AI-based applications.</p></article>
-          <article class="card"><span class="num">03</span><h3>Machine Learning</h3><p data-text="intern.area.ml" data-label="Internship: Machine Learning text">Preparing data and building machine learning models.</p></article>
-          <article class="card"><span class="num">04</span><h3>Python Development</h3><p data-text="intern.area.python" data-label="Internship: Python Development text">Writing Python programs and tools.</p></article>
+        <div class="steps">
+          <div class="step"><span class="num">01</span><h3>Create an account</h3><p data-text="intern.step.0" data-label="Internship: step 0">Sign up free with your email or Google in under a minute.</p></div>
+          <div class="step"><span class="num">02</span><h3>Apply with your resume</h3><p data-text="intern.step.1" data-label="Internship: step 1">Choose your track, tell us about yourself and upload your resume.</p></div>
+          <div class="step"><span class="num">03</span><h3>We review</h3><p data-text="intern.step.2" data-label="Internship: step 2">Our team reads every application. Follow its status in your account.</p></div>
+          <div class="step"><span class="num">04</span><h3>Next steps</h3><p data-text="intern.step.3" data-label="Internship: step 3">Shortlisted applicants hear from us by email or phone.</p></div>
         </div>
       </div>
     </section>
 
     <section class="section alt" id="apply">
       <div class="container">
-        <div class="split split-main-left">
-          <div>
-            <form class="form" data-form="internship" data-loading="Submitting your application..." data-success-panel="#intern-success" novalidate>
-              <h2 style="font-size:1.5rem">Internship application</h2>
-              <p style="margin-bottom:24px">Fields marked <span class="req">*</span> are required.</p>
-              <div class="form-grid">
+        <div class="workspace">
+          <div class="workspace-main">
+            <div class="form auth-gate" data-auth-gate="internship">
+              <div class="gate-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
+              <h2>Sign in to apply</h2>
+              <p data-text="intern.gate" data-label="Internship: sign-in message">To keep the process fair, each student applies once using their own account. Creating an account takes less than a minute, and you can follow the status of your application from it.</p>
+              <div class="btn-row">
+                <a href="/account.html?mode=signup" class="btn btn-primary" data-auth-next="signup">Create a free account</a>
+                <a href="/account.html?mode=login" class="btn btn-secondary" data-auth-next="login">Sign in</a>
+              </div>
+              <div class="gate-google" data-google hidden>
+                <div class="or-divider"><span>or</span></div>
+                <a class="btn btn-google" data-google-btn href="/api/account/google/start"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.7 6c4.5-4.2 6.9-10.3 6.9-17.7z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.2 1.5-5 2.3-8.2 2.3-6.2 0-11.5-4.1-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>Continue with Google</a>
+              </div>
+            </div>
+
+            <div class="form auth-gate" data-verify-gate="internship" hidden>
+              <div class="gate-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></div>
+              <h2>Verify your email to apply</h2>
+              <p>We sent a 6-digit code to <strong data-verify-email></strong>. Verify your email address, then come back here to apply.</p>
+              <div class="btn-row"><a href="/account.html" class="btn btn-primary" data-verify-link>Verify my email</a></div>
+            </div>
+
+            <div class="form already-panel" data-already="internship" hidden>
+              <h2>You have already applied</h2>
+              <p>Thank you for applying. Each student can send one application. Here is its current status:</p>
+              <ul class="sub-list" data-already-list></ul>
+              <p>Need to change something in your application, or have a question? Please contact our office and we will help you.</p>
+              <div class="btn-row"><a href="/contact.html" class="btn btn-primary btn-sm">Contact the office</a><a href="/account.html" class="btn btn-secondary btn-sm">Go to my account</a></div>
+            </div>
+
+            <div class="auth-bar" data-auth-bar="internship" hidden>
+              <span>Applying as <strong data-bar-name></strong> <span class="muted-sm" data-bar-email></span></span>
+              <button type="button" class="link-btn" data-sign-out>Not you? Sign out</button>
+            </div>
+
+            <form class="form form-steps" data-form="internship" data-auth="required" data-loading="Submitting your application..." data-success-panel="#intern-success" novalidate hidden>
+              <div class="form-title">
+                <h2>Internship application</h2>
+                <p>You can apply once, so take a moment to make it count. Fields marked <span class="req">*</span> are required.</p>
+              </div>
+
+              <fieldset class="step-block">
+                <legend class="step-head"><span class="step-no">1</span><span><strong>Choose your track</strong><small>Pick the area you want to grow in.</small></span></legend>
                 <div class="field">
-                  <label for="i-name">Full name <span class="req">*</span></label>
-                  <input id="i-name" name="name" type="text" autocomplete="name" maxlength="120" required>
-                  <div class="error">Please enter your name.</div>
+                  <span class="field-label">Internship track <span class="req">*</span></span>
+                  <div class="choices choices-2">
+                    <div class="choice"><input type="radio" id="area-web" name="area" value="Web Development" required><label for="area-web">Web Development<span>Websites and web apps</span></label></div>
+                    <div class="choice"><input type="radio" id="area-ai" name="area" value="Artificial Intelligence"><label for="area-ai">Artificial Intelligence<span>AI-powered features</span></label></div>
+                    <div class="choice"><input type="radio" id="area-ml" name="area" value="Machine Learning"><label for="area-ml">Machine Learning<span>Data and models</span></label></div>
+                    <div class="choice"><input type="radio" id="area-py" name="area" value="Python Development"><label for="area-py">Python Development<span>Programs and automation</span></label></div>
+                  </div>
+                  <div class="error">Please choose a track.</div>
                 </div>
+              </fieldset>
+
+              <fieldset class="step-block">
+                <legend class="step-head"><span class="step-no">2</span><span><strong>Your education</strong><small>Where are you studying now?</small></span></legend>
                 <div class="field">
-                  <label for="i-email">Email <span class="req">*</span></label>
-                  <input id="i-email" name="email" type="email" autocomplete="email" maxlength="200" required>
-                  <div class="error">Please enter a valid email address.</div>
-                </div>
-                <div class="field">
-                  <label for="i-phone">Phone <span class="req">*</span></label>
-                  <input id="i-phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="40" required>
-                  <div class="error">Please enter your phone number.</div>
-                </div>
-                <div class="field">
-                  <label for="i-area">Internship area <span class="req">*</span></label>
-                  <select id="i-area" name="area" required>
-                    <option value="">Select an area</option>
-                    <option>Web Development</option>
-                    <option>Artificial Intelligence</option>
-                    <option>Machine Learning</option>
-                    <option>Python Development</option>
-                  </select>
-                  <div class="error">Please choose an area.</div>
-                </div>
-                <div class="field full">
                   <label for="i-college">College or institution <span class="req">*</span></label>
                   <input id="i-college" name="college" type="text" autocomplete="organization" maxlength="200" required>
                   <div class="error">Please enter your college or institution.</div>
                 </div>
-                <div class="field">
-                  <label for="i-course">Course or degree</label>
-                  <input id="i-course" name="course" type="text" maxlength="200" placeholder="For example: B.E. Computer Science">
+                <div class="form-grid">
+                  <div class="field">
+                    <label for="i-course">Course or degree</label>
+                    <input id="i-course" name="course" type="text" maxlength="200" placeholder="For example: B.E. Computer Science">
+                  </div>
+                  <div class="field">
+                    <label for="i-year">Year of study</label>
+                    <select id="i-year" name="year">
+                      <option value="">Select</option>
+                      <option>1st year</option>
+                      <option>2nd year</option>
+                      <option>3rd year</option>
+                      <option>4th year</option>
+                      <option>Final year</option>
+                      <option>Graduated</option>
+                    </select>
+                  </div>
+                </div>
+              </fieldset>
+
+              <fieldset class="step-block">
+                <legend class="step-head"><span class="step-no">3</span><span><strong>Resume and portfolio</strong><small>Upload your resume or CV. Certificates or project screenshots are welcome too.</small></span></legend>
+                <div class="dropzone" data-dropzone data-max="3">
+                  <input type="file" id="i-files" class="dz-input" multiple accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.ppt,.pptx,.png,.jpg,.jpeg,.webp,.zip">
+                  <label for="i-files" class="dz-area">
+                    <span class="dz-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg></span>
+                    <strong>Drop your resume here</strong>
+                    <span>or <u>browse your device</u></span>
+                    <small>PDF or Word preferred. Up to 3 files, 4 MB each.</small>
+                  </label>
+                  <p class="dz-error" role="alert" hidden></p>
+                  <ul class="dz-list" aria-live="polite"></ul>
+                  <span class="dz-count"></span>
                 </div>
                 <div class="field">
-                  <label for="i-year">Year of study</label>
-                  <select id="i-year" name="year">
-                    <option value="">Select</option>
-                    <option>1st year</option>
-                    <option>2nd year</option>
-                    <option>3rd year</option>
-                    <option>4th year</option>
-                    <option>Final year</option>
-                    <option>Graduated</option>
-                  </select>
-                </div>
-                <div class="field full">
-                  <label for="i-resume">Resume link (optional)</label>
-                  <input id="i-resume" name="resume" type="url" maxlength="300" placeholder="https://">
-                  <div class="hint">A link to your resume on Google Drive or similar, shared so anyone with the link can view it.</div>
+                  <label for="i-resume">Portfolio, GitHub or LinkedIn link</label>
+                  <input id="i-resume" name="resume" type="url" maxlength="300" placeholder="https://github.com/yourname">
+                  <div class="hint">Optional. Show us something you have built.</div>
                   <div class="error">Please enter a full link starting with https://</div>
                 </div>
-                <div class="field full">
-                  <label for="i-message">About you <span class="req">*</span></label>
-                  <textarea id="i-message" name="message" maxlength="3000" placeholder="Tell us about your skills, any projects you have done, and why you want to join." required></textarea>
+              </fieldset>
+
+              <fieldset class="step-block">
+                <legend class="step-head"><span class="step-no">4</span><span><strong>About you</strong><small>What makes you a great fit?</small></span></legend>
+                <div class="field">
+                  <label for="i-message">Tell us about yourself <span class="req">*</span></label>
+                  <textarea id="i-message" name="message" maxlength="3000" rows="6" placeholder="Your skills, projects you have built (even small ones), what you want to learn, and why Veyonix." required></textarea>
                   <div class="error">Please tell us a little about yourself.</div>
                 </div>
-              </div>
+              </fieldset>
+
+              <fieldset class="step-block">
+                <legend class="step-head"><span class="step-no">5</span><span><strong>Contact details</strong><small>How we will reach you about your application.</small></span></legend>
+                <div class="form-grid">
+                  <div class="field">
+                    <label for="i-name">Full name <span class="req">*</span></label>
+                    <input id="i-name" name="name" type="text" autocomplete="name" maxlength="120" required>
+                    <div class="error">Please enter your name.</div>
+                  </div>
+                  <div class="field">
+                    <label for="i-phone">Phone <span class="req">*</span></label>
+                    <input id="i-phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="40" pattern="[0-9+()\- ]{10,40}" required>
+                    <div class="error">Please enter a valid phone number.</div>
+                  </div>
+                  <div class="field full">
+                    <label for="i-email">Email</label>
+                    <input id="i-email" name="email" type="email" autocomplete="email" maxlength="200" readonly>
+                    <div class="hint">Taken from your account.</div>
+                  </div>
+                </div>
+              </fieldset>
+
               <div class="hp" aria-hidden="true"><label for="i-website">Leave this empty</label><input id="i-website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
-              <button type="submit" class="btn btn-primary btn-block" style="margin-top:22px">Submit application</button>
-              <p class="form-note">By applying you agree to our <a href="/privacy.html" class="text-link">Privacy Policy</a>.</p>
+              <div class="form-submit">
+                <button type="submit" class="btn btn-primary btn-lg">Submit my application</button>
+                <p class="form-note">By applying you agree to our <a href="/privacy.html" class="text-link">Privacy Policy</a>.</p>
+              </div>
               <div class="form-status" role="status" aria-live="polite"></div>
             </form>
 
             <div id="intern-success" class="form success-panel" tabindex="-1" hidden>
               <div class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg></div>
               <h2 style="font-size:1.4rem">Application received</h2>
-              <p data-text="intern.success" data-label="Internship: message after applying">Thank you for applying. Our team will review your application and contact you by email or phone.</p>
-              <a href="/" class="btn btn-secondary">Back to home</a>
+              <p data-text="intern.success" data-label="Internship: message after applying">Thank you for applying. Our team will review your application and contact you by email or phone. You can follow its status in your account.</p>
+              <div class="btn-row" style="justify-content:center"><a href="/account.html" class="btn btn-primary">View my application</a><a href="/" class="btn btn-secondary">Back to home</a></div>
             </div>
           </div>
 
-          <aside class="grid">
-            <div class="side">
-              <h3>How it works</h3>
-              <ul>
-                <li data-text="intern.step.1" data-label="Internship: step 1">Fill in the application form.</li>
-                <li data-text="intern.step.2" data-label="Internship: step 2">Our team reviews your application.</li>
-                <li data-text="intern.step.3" data-label="Internship: step 3">We contact shortlisted applicants with the next steps.</li>
+          <aside class="workspace-side">
+            <div class="side-card side-dark">
+              <h3>Tips for a strong application</h3>
+              <ul class="check-list">
+                <li data-text="intern.tip.1" data-label="Internship: tip 1">Upload an up-to-date resume (PDF works best)</li>
+                <li data-text="intern.tip.2" data-label="Internship: tip 2">Link to your GitHub or a project you are proud of</li>
+                <li data-text="intern.tip.3" data-label="Internship: tip 3">Explain what you want to learn and why</li>
+                <li data-text="intern.tip.4" data-label="Internship: tip 4">Double-check your phone number and email</li>
               </ul>
+            </div>
+            <div class="side-card">
+              <h3>Your application status</h3>
+              <p class="muted-sm" data-text="intern.status.text" data-label="Internship: status text">After you apply, follow every step from your account: Received, Under review, Shortlisted and Selected.</p>
+              <a href="/account.html" class="text-link">Go to my account</a>
             </div>
             <ul class="details">
               <li><span class="k">Questions?</span><a data-setting="email" href="mailto:veyonixtechnologies@gmail.com">veyonixtechnologies@gmail.com</a></li>
@@ -209,6 +339,7 @@
             <li><a href="/projects.html">Projects</a></li>
             <li><a href="/internship.html">Internship</a></li>
             <li><a href="/contact.html">Contact Us</a></li>
+            <li><a href="/account.html">My account</a></li>
           </ul>
         </div>
         <div>
@@ -238,7 +369,6 @@
         <nav aria-label="Legal">
           <a href="/privacy.html">Privacy Policy</a>
           <a href="/terms.html">Terms and Conditions</a>
-          <a href="/admin/" rel="nofollow">Admin</a>
         </nav>
       </div>
     </div>

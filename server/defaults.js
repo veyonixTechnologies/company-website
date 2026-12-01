@@ -7,7 +7,7 @@
 const { randomUUID } = require('crypto');
 const seedProjects = require('./seed-projects');
 
-const CONTENT_VERSION = 4;
+const CONTENT_VERSION = 6;
 
 const chatbotSettings = () => ({
   name: 'VEYONIX AI ASSISTANT',
@@ -36,7 +36,9 @@ const chatKnowledge = () => [
   kb('CEO', ['ceo', 'chief executive', 'who is the ceo', 'head of the company', 'managing director'],
     require('./seed-team').CEO_ANSWER, true),
   kb('Internships', ['internship', 'internships', 'intern', 'student', 'students', 'training', 'apply', 'trainee'],
-    'Yes, we offer internships in Web Development, Artificial Intelligence, Machine Learning and Python Development. You can apply on our Internship page, and our team will review your application and contact you.', false, '/internship.html'),
+    'Yes, we offer internships in Web Development, Artificial Intelligence, Machine Learning and Python Development. Create a free account or sign in, then apply on our Internship page. Each person can apply once, and you can follow the status of your application from your account.', false, '/internship.html'),
+  kb('Booking a service', ['book a service', 'booking', 'book', 'request a service', 'hire', 'automation project', 'build for me'],
+    'You can request a service on our Book a Service page. Sign in or create a free account, then describe what you need. Our team will contact you, and you can follow the status of your request from your account.', true, '/book.html'),
   kb('Registration', ['msme', 'udyam', 'registered', 'registration', 'legal', 'government'],
     'Veyonix Technologies is MSME / Udyam registered.'),
   kb('Website and domain', ['website', 'domain', 'web address', 'url'],

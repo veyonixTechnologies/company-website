@@ -15,6 +15,7 @@ const store = require('./store');
 const defaults = require('./defaults');
 const { hashPassword, verifyPassword } = require('./password');
 const chatbot = require('./chatbot');
+const mailer = require('./mailer');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const PORT = Number(process.env.PORT) || 3000;
@@ -102,6 +103,28 @@ function migrateToV4(saved) {
   }
 }
 
+/* Version 5: visitor accounts. The internship answer now explains that applicants
+   sign in first (only if it still has the original wording), and a "Booking a
+   service" answer is added if there is none. */
+const V4_INTERNSHIP_ANSWER = 'Yes, we offer internships in Web Development, Artificial Intelligence, Machine Learning and Python Development. You can apply on our Internship page, and our team will review your application and contact you.';
+function migrateToV5(saved) {
+  const fresh = defaults.chatKnowledge();
+  const list = saved.chatKnowledge || (saved.chatKnowledge = []);
+  const intern = list.find((k) => k.topic === 'Internships');
+  const freshIntern = fresh.find((k) => k.topic === 'Internships');
+  if (intern && intern.answer === V4_INTERNSHIP_ANSWER) intern.answer = freshIntern.answer;
+  if (!list.some((k) => k.topic === 'Booking a service')) list.push(fresh.find((k) => k.topic === 'Booking a service'));
+}
+
+/* Version 6: the photos of Dhatcina Navaneeth and Boobesh were the wrong way
+   round, so they are swapped once. */
+function migrateToV6(saved) {
+  const find = (re) => (saved.team || []).find((m) => re.test(m.name || ''));
+  const a = find(/dhatcina/i);
+  const b = find(/boobesh/i);
+  if (a && b) [a.photo, b.photo] = [b.photo, a.photo];
+}
+
 const PROJECT_DEFAULTS = {
   slug: '', status: 'developed', featured: false, published: true, techCategory: '', summary: '', problem: '',
   objectives: [], overview: '', features: [], preview: '', illustration: '', image: '', screenshots: [], tags: [], link: '', keywords: [],
@@ -142,6 +165,14 @@ function loadContent() {
   if (saved.version < 4) {
     migrateToV4(saved);
     saved.version = 4;
+  }
+  if (saved.version < 5) {
+    migrateToV5(saved);
+    saved.version = 5;
+  }
+  if (saved.version < 6) {
+    migrateToV6(saved);
+    saved.version = 6;
   }
   saved.projects = saved.projects.map((p) => ({ ...PROJECT_DEFAULTS, ...p }));
   saved.team = saved.team.map((m) => ({ linkedin: '', instagram: '', github: '', ...m }));
@@ -300,20 +331,23 @@ const messageLimiter = rateLimiter('msg', 6, 10 * 60 * 1000);
 /* Sessions are signed tokens kept only in the admin's cookie, so they work on
    serverless hosts with many instances. The signing key is stored with the site
    data; it is replaced when the password changes, which signs out every session. */
-function sessionSecret() {
-  let secret = store.read('secret');
-  if (!secret || !secret.key) {
-    secret = { key: crypto.randomBytes(32).toString('hex') };
-    store.write('secret', secret);
-  }
-  return secret.key;
+function secrets() {
+  let secret = store.read('secret') || {};
+  let changed = false;
+  if (!secret.key) { secret.key = crypto.randomBytes(32).toString('hex'); changed = true; }
+  // Visitor accounts use their own key, so changing the admin password never signs visitors out.
+  if (!secret.userKey) { secret.userKey = crypto.randomBytes(32).toString('hex'); changed = true; }
+  if (changed) store.write('secret', secret);
+  return secret;
 }
+const sessionSecret = () => secrets().key;
 
 function rotateSessionSecret() {
-  store.write('secret', { key: crypto.randomBytes(32).toString('hex') });
+  store.write('secret', { ...secrets(), key: crypto.randomBytes(32).toString('hex') });
 }
 
 const sign = (data) => crypto.createHmac('sha256', sessionSecret()).update(data).digest('base64url');
+const signUser = (data) => crypto.createHmac('sha256', secrets().userKey).update(data).digest('base64url');
 
 function createSession(username) {
   const data = Buffer.from(JSON.stringify({ u: username, e: Date.now() + SESSION_TTL_MS })).toString('base64url');
@@ -357,6 +391,49 @@ function requireAdmin(req, res, next) {
   next();
 }
 
+/* ---------- visitor accounts ---------- */
+
+/* Visitors sign in to apply for an internship or book a service. Like admin
+   sessions, visitor sessions are signed tokens kept in a cookie. Each account has
+   a tokenVersion: changing or resetting the password increases it, which signs
+   out every other device. */
+const USER_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // stay signed in for 30 days
+const USER_HEADER = 'veyonix';
+
+function createUserSession(user) {
+  const data = Buffer.from(JSON.stringify({ i: user.id, v: user.tokenVersion || 0, e: Date.now() + USER_SESSION_TTL_MS })).toString('base64url');
+  return data + '.' + signUser(data);
+}
+
+function userCookie(req, token, maxAgeSec) {
+  const secure = IS_PROD || req.secure ? '; Secure' : '';
+  return `vx_user=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAgeSec}${secure}`;
+}
+
+/* Returns the signed-in visitor's account, or null. Loads the accounts list when needed. */
+async function getUser(req) {
+  const token = parseCookies(req).vx_user;
+  if (!token || token.length > 1000) return null;
+  const [data, mac] = token.split('.');
+  if (!data || !mac) return null;
+  const expected = Buffer.from(signUser(data));
+  const given = Buffer.from(mac);
+  if (expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) return null;
+  let s;
+  try { s = JSON.parse(Buffer.from(data, 'base64url').toString('utf8')); } catch (_) { return null; }
+  if (!s || typeof s.e !== 'number' || s.e < Date.now()) return null;
+  await store.ensure('users');
+  const user = store.read('users', []).find((u) => u.id === s.i);
+  if (!user || (user.tokenVersion || 0) !== s.v) return null;
+  return user;
+}
+
+/* Every visitor change must carry a custom header (blocks cross-site requests). */
+function requireUserHeader(req, res, next) {
+  if (req.get('X-Requested-With') !== USER_HEADER) return res.status(403).json({ error: 'Request blocked. Please refresh the page and try again.' });
+  next();
+}
+
 const STORAGE_MISSING = 'Changes cannot be saved because no storage is connected. In Vercel, open your project > Storage, add Upstash for Redis, connect it to this project and redeploy.';
 
 function requireHeader(req, res, next) {
@@ -389,7 +466,7 @@ const ready = (async () => {
   await store.init();
   content = loadContent();
   await ensureAdmin();
-  sessionSecret();
+  secrets();
   await store.flush();
 })();
 ready.catch((err) => console.error('Could not load site data:', err));
@@ -444,7 +521,9 @@ function publicContent() {
 }
 
 app.get('/api/site', (req, res) => {
-  res.setHeader('Cache-Control', 'no-cache');
+  /* Served from the hosting edge cache for up to 15 seconds, then refreshed in the
+     background, so pages load instantly and admin changes appear within seconds. */
+  res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=15, stale-while-revalidate=300');
   res.json(publicContent());
 });
 
@@ -465,7 +544,7 @@ app.post('/api/chat', smallJson, async (req, res, next) => {
 
 const MESSAGE_FIELDS = {
   contact: ['topic', 'subject'],
-  booking: ['category', 'service', 'organisation', 'budget', 'timeline', 'date'],
+  booking: ['category', 'service', 'organisation', 'timeline', 'date'],
   internship: ['area', 'college', 'course', 'year', 'mode', 'resume'],
 };
 const INTERNSHIP_AREAS = ['Web Development', 'Artificial Intelligence', 'Machine Learning', 'Python Development'];
@@ -493,7 +572,7 @@ async function sendToSheets(msg) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
       redirect: 'follow',
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(6000),
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     return 'sent';
@@ -503,52 +582,617 @@ async function sendToSheets(msg) {
   }
 }
 
+/* Statuses the team can set in the admin panel. Applicants see them in their account. */
+const STATUSES = {
+  internship: { received: 'Received', reviewing: 'Under review', shortlisted: 'Shortlisted', selected: 'Selected', rejected: 'Not selected' },
+  booking: { received: 'Received', contacted: 'Contacted', 'in-progress': 'In progress', completed: 'Completed', declined: 'Declined' },
+};
+const OPEN_BOOKING_LIMIT = 5;
+const phoneDigits = (s) => String(s || '').replace(/\D/g, '').slice(-10);
+const validPhone = (s) => { const d = String(s || '').replace(/\D/g, ''); return d.length >= 10 && d.length <= 15 && /^[0-9+()\- ]+$/.test(String(s)); };
+
 app.post('/api/messages', smallJson, async (req, res, next) => {
   try {
-  const b = req.body || {};
-  if (b.website) return res.json({ ok: true }); // hidden field that only bots fill in
-  if (!store.persistent) return res.status(503).json({ error: 'Messages cannot be sent right now. Please email or WhatsApp us instead.' });
-  if (!(await messageLimiter(req.ip))) {
-    return res.status(429).json({ error: 'Too many messages sent. Please try again in a few minutes.' });
-  }
-  const type = Object.prototype.hasOwnProperty.call(MESSAGE_FIELDS, b.type) ? b.type : 'contact';
-  const msg = {
-    id: crypto.randomUUID(),
-    type,
-    createdAt: new Date().toISOString(),
-    read: false,
-    name: str(b.name, 120),
-    email: str(b.email, 200),
-    phone: str(b.phone, 40),
-    message: str(b.message, 5000),
-    fields: {},
-  };
-  for (const key of MESSAGE_FIELDS[type]) {
-    const v = str(b[key], 200);
-    if (v) msg.fields[key] = v;
-  }
-  if (!msg.name) return res.status(400).json({ error: 'Please enter your name.' });
-  if (!EMAIL_RE.test(msg.email)) return res.status(400).json({ error: 'Please enter a valid email address.' });
-  if (!msg.message) return res.status(400).json({ error: 'Please write a message.' });
-  if (type === 'internship') {
-    if (!msg.phone) return res.status(400).json({ error: 'Please enter your phone number.' });
-    if (!INTERNSHIP_AREAS.includes(msg.fields.area)) return res.status(400).json({ error: 'Please choose an internship area.' });
-    if (!msg.fields.college) return res.status(400).json({ error: 'Please enter your college or institution.' });
-    if (msg.fields.resume) msg.fields.resume = cleanUrl(msg.fields.resume, 'Resume link');
-  }
+    const b = req.body || {};
+    if (b.website) return res.json({ ok: true }); // hidden field that only bots fill in
+    if (!store.persistent) return res.status(503).json({ error: 'Messages cannot be sent right now. Please email or WhatsApp us instead.' });
+    const type = Object.prototype.hasOwnProperty.call(MESSAGE_FIELDS, b.type) ? b.type : 'contact';
 
-  const messages = store.read('messages', []);
-  messages.unshift(msg);
-  store.write('messages', messages.slice(0, 2000));
+    // Internship applications and service bookings need a signed-in account.
+    let user = null;
+    if (type !== 'contact') {
+      if (req.get('X-Requested-With') !== USER_HEADER) return res.status(403).json({ error: 'Request blocked. Please refresh the page and try again.' });
+      user = await getUser(req);
+      if (!user) return res.status(401).json({ error: 'Please sign in to continue.', signIn: true });
+      if (needsVerification(user)) return res.status(403).json({ error: 'Please verify your email address first. We sent a 6-digit code to ' + user.email + '.', verify: true });
+    }
+    // Signed-in visitors are limited per account, so a shared college network is not blocked.
+    if (!(await messageLimiter(user ? 'u:' + user.id : req.ip))) {
+      return res.status(429).json({ error: 'Too many messages sent. Please try again in a few minutes.' });
+    }
+
+    const msg = {
+      id: crypto.randomUUID(),
+      type,
+      createdAt: new Date().toISOString(),
+      read: false,
+      name: str(b.name, 120) || (user ? user.name : ''),
+      // Signed-in visitors always use their account email, so every request can be traced to one account.
+      email: user ? user.email : str(b.email, 200),
+      phone: str(b.phone, 40) || (user ? user.phone : ''),
+      message: str(b.message, 5000),
+      fields: {},
+    };
+    if (user) { msg.userId = user.id; msg.status = 'received'; }
+    for (const key of MESSAGE_FIELDS[type]) {
+      const v = str(b[key], 200);
+      if (v) msg.fields[key] = v;
+    }
+    if (!msg.name) return res.status(400).json({ error: 'Please enter your name.' });
+    if (!EMAIL_RE.test(msg.email)) return res.status(400).json({ error: 'Please enter a valid email address.' });
+    if (msg.phone && !validPhone(msg.phone)) return res.status(400).json({ error: 'Please enter a valid phone number with at least 10 digits.' });
+    if (!msg.message) return res.status(400).json({ error: 'Please write a message.' });
+
+    await store.ensure('messages');
+    const messages = store.read('messages', []);
+
+    if (type === 'internship') {
+      if (!msg.phone) return res.status(400).json({ error: 'Please enter your phone number.' });
+      if (!INTERNSHIP_AREAS.includes(msg.fields.area)) return res.status(400).json({ error: 'Please choose an internship area.' });
+      if (!msg.fields.college) return res.status(400).json({ error: 'Please enter your college or institution.' });
+      if (msg.fields.resume) msg.fields.resume = cleanUrl(msg.fields.resume, 'Resume link');
+      // One application per person: the same account, email or phone number cannot apply twice.
+      const digits = phoneDigits(msg.phone);
+      const earlier = messages.find((m) => m.type === 'internship' &&
+        (m.userId === user.id || String(m.email).toLowerCase() === user.email || (digits.length === 10 && phoneDigits(m.phone) === digits)));
+      if (earlier) {
+        return res.status(409).json({ error: 'You have already applied for an internship, and each student can apply only once. You can follow its status in your account. For any help, please contact our office through the contact page.', duplicate: true });
+      }
+    }
+    if (type === 'booking') {
+      const mine = messages.filter((m) => m.type === 'booking' && m.userId === user.id);
+      const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+      if (mine.some((m) => m.message === msg.message && Date.parse(m.createdAt) > dayAgo)) {
+        return res.status(409).json({ error: 'You have already sent this request. You can follow its status in your account.', duplicate: true });
+      }
+      if (mine.filter((m) => (m.status || 'received') === 'received').length >= OPEN_BOOKING_LIMIT) {
+        return res.status(429).json({ error: `You already have ${OPEN_BOOKING_LIMIT} requests waiting for a reply. Our team will contact you soon, or you can reach us by email or WhatsApp.` });
+      }
+    }
+
+    // Link the files this visitor uploaded for this form.
+    const attachIds = Array.isArray(b.attachments) ? [...new Set(b.attachments.filter((x) => typeof x === 'string'))] : [];
+    if (attachIds.length) {
+      if (type === 'contact') return res.status(400).json({ error: 'Files can only be attached to applications and bookings.' });
+      if (attachIds.length > ATTACH_LIMITS[type]) return res.status(400).json({ error: `You can attach up to ${ATTACH_LIMITS[type]} files.` });
+      await store.ensure('attachments');
+      const all = store.read('attachments', []);
+      const mine = attachIds.map((id) => all.find((a) => a.id === id && a.userId === user.id && !a.messageId));
+      if (mine.some((a) => !a)) return res.status(400).json({ error: 'One of your files is no longer available. Please remove it and upload it again.' });
+      mine.forEach((a) => { a.messageId = msg.id; });
+      msg.attachments = mine.map((a) => ({ id: a.id, name: a.name, size: a.size }));
+      store.write('attachments', all);
+    }
+
+    messages.unshift(msg);
+    store.write('messages', messages.slice(0, 2000));
+
+    // Accounts created with Google start without a phone number: keep the one they just gave.
+    if (user && !user.phone && msg.phone) {
+      const users = store.read('users', []);
+      const u = users.find((x) => x.id === user.id);
+      if (u) { u.phone = msg.phone; store.write('users', users); }
+    }
+
+    // Copy internship applications to Google Sheets. Done before replying so the copy
+    // is not cut off on serverless hosts; the request times out after a few seconds.
+    if (type === 'internship' && process.env.SHEETS_WEBHOOK_URL) {
+      const result = await sendToSheets(msg);
+      const all = store.read('messages', []);
+      const saved = all.find((m) => m.id === msg.id);
+      if (saved) { saved.sheets = result; store.write('messages', all); }
+    }
+    res.json({ ok: true, id: msg.id });
+  } catch (err) { next(err); }
+});
+
+/* ---------- visitor accounts ---------- */
+
+/* Students often apply together from one college network, which shares a single
+   IP address, so the per-network limits are generous and the strict limits are
+   per account (sign-in) or per code (5 attempts, see checkCode). */
+const signupLimiter = rateLimiter('signup', 20, 60 * 60 * 1000);
+const userLoginLimiter = rateLimiter('ulogin', 60, 15 * 60 * 1000);
+const accountLoginLimiter = rateLimiter('uloginacct', 10, 15 * 60 * 1000);
+const codeLimiter = rateLimiter('code', 40, 15 * 60 * 1000);
+// Used so that a sign-in with an unknown email takes as long as one with a known email.
+const DUMMY_HASH = 'scrypt$00000000000000000000000000000000$' + '0'.repeat(128);
+
+const publicUser = (u) => ({
+  name: u.name, email: u.email, phone: u.phone, createdAt: u.createdAt,
+  emailVerified: !!u.emailVerified, google: !!u.googleId, hasPassword: !!u.passwordHash,
+});
+
+/* ---------- email codes (verification and password reset) ---------- */
+
+/* Email verification is required only when an email service is configured
+   (see server/mailer.js). Codes are 6 digits, stored only as a keyed hash,
+   expire after 15 minutes and allow 5 attempts. */
+const CODE_TTL_MIN = 15;
+const CODE_MAX_TRIES = 5;
+const CODE_RESEND_MS = 60 * 1000;
+const mailLimiter = rateLimiter('mail', 30, 60 * 60 * 1000);
+const needsVerification = (u) => mailer.enabled() && !u.emailVerified;
+const codeHash = (u, purpose, code) => signUser(purpose + ':' + u.id + ':' + code);
+
+/* Creates a new code on the user record (the caller saves the users list) and returns it. */
+function newCode(u, purpose) {
+  const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+  u[purpose] = { hash: codeHash(u, purpose, code), exp: Date.now() + CODE_TTL_MIN * 60 * 1000, tries: 0, sentAt: Date.now() };
+  return code;
+}
+
+/* Checks a code on the user record. Returns '' when correct, otherwise an error message. Counts failed attempts. */
+function checkCode(u, purpose, code) {
+  const c = u[purpose];
+  if (!c) return 'Please ask for a new code.';
+  if (c.exp < Date.now()) { delete u[purpose]; return 'This code has expired. Please ask for a new one.'; }
+  if (c.tries >= CODE_MAX_TRIES) { delete u[purpose]; return 'Too many wrong attempts. Please ask for a new code.'; }
+  const given = Buffer.from(codeHash(u, purpose, String(code || '').replace(/\s/g, '')));
+  const expected = Buffer.from(c.hash);
+  if (given.length === expected.length && crypto.timingSafeEqual(given, expected)) { delete u[purpose]; return ''; }
+  c.tries += 1;
+  return c.tries >= CODE_MAX_TRIES ? 'Too many wrong attempts. Please ask for a new code.' : 'That code is not correct. Please check the email and try again.';
+}
+
+async function sendCode(u, purpose, code) {
+  try {
+    if (purpose === 'verify') await mailer.sendVerification(u, code, CODE_TTL_MIN);
+    else await mailer.sendReset(u, code, CODE_TTL_MIN);
+    return true;
+  } catch (err) {
+    console.error('Could not send ' + purpose + ' email:', err.message);
+    return false;
+  }
+}
+
+function submissionsFor(user) {
+  return store.read('messages', [])
+    .filter((m) => m.userId === user.id && (m.type === 'internship' || m.type === 'booking'))
+    .map((m) => ({
+      id: m.id,
+      type: m.type,
+      createdAt: m.createdAt,
+      status: m.status || 'received',
+      statusLabel: (STATUSES[m.type] || {})[m.status || 'received'] || 'Received',
+      files: (m.attachments || []).map((a) => a.name),
+      title: m.type === 'internship' ? 'Internship: ' + (m.fields.area || 'Application') : (m.fields.service || ({ software: 'Software', hardware: 'Hardware', both: 'Software and hardware' })[m.fields.category] || 'Service') + ' request',
+    }));
+}
+
+async function accountResponse(user, extra) {
+  await store.ensure('messages');
+  return { user: publicUser(user), verifyRequired: needsVerification(user), google: googleEnabled(), submissions: submissionsFor(user), ...(extra || {}) };
+}
+
+/* ---------- Google sign-in ---------- */
+
+/* "Continue with Google" uses the standard OAuth 2.0 authorization code flow,
+   handled entirely by this server: no Google script is loaded on the website.
+   Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET (see README) to turn it on.
+   Google confirms the email address, so these accounts need no email code. */
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
+const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || '';
+const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+// The token address can be replaced only outside production, for automated tests.
+const GOOGLE_TOKEN_URL = (!IS_PROD && process.env.GOOGLE_TOKEN_URL) || 'https://oauth2.googleapis.com/token';
+const GOOGLE_STATE_TTL_MS = 10 * 60 * 1000;
+const googleEnabled = () => Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET);
+
+/* The address Google sends visitors back to. It must be listed exactly in the
+   Google Cloud console. Set GOOGLE_REDIRECT_URI to fix it, otherwise it follows the site address. */
+function googleRedirectUri(req) {
+  const base = process.env.GOOGLE_REDIRECT_URI || `${req.protocol}://${req.get('host')}`;
+  return base.replace(/\/api\/account\/google\/callback$/, '').replace(/\/$/, '') + '/api/account/google/callback';
+}
+
+/* Same-site paths only, so the sign-in can never send someone to another website. */
+const safeNextPath = (n) => (typeof n === 'string' && /^\/(?!\/)[A-Za-z0-9._~\/?#=&%-]*$/.test(n) && !n.startsWith('/api/') ? n : '');
+
+function googleStateCookie(req, value, maxAgeSec) {
+  const secure = IS_PROD || req.secure ? '; Secure' : '';
+  return `vx_gstate=${value}; HttpOnly; SameSite=Lax; Path=/api/account/google; Max-Age=${maxAgeSec}${secure}`;
+}
+
+function googleFail(req, res, code) {
+  res.setHeader('Set-Cookie', googleStateCookie(req, '', 0));
+  return res.redirect(302, '/account.html?error=' + code);
+}
+
+app.get('/api/account/google/start', (req, res) => {
+  if (!googleEnabled()) return res.redirect(302, '/account.html?error=google_off');
+  const state = crypto.randomBytes(24).toString('base64url');
+  const data = Buffer.from(JSON.stringify({ s: state, n: safeNextPath(req.query.next), e: Date.now() + GOOGLE_STATE_TTL_MS })).toString('base64url');
+  res.setHeader('Set-Cookie', googleStateCookie(req, data + '.' + signUser('gstate:' + data), GOOGLE_STATE_TTL_MS / 1000));
+  const params = new URLSearchParams({
+    client_id: GOOGLE_CLIENT_ID,
+    redirect_uri: googleRedirectUri(req),
+    response_type: 'code',
+    scope: 'openid email profile',
+    state,
+    prompt: 'select_account',
+  });
+  res.redirect(302, GOOGLE_AUTH_URL + '?' + params);
+});
+
+app.get('/api/account/google/callback', async (req, res) => {
+  try {
+    if (!googleEnabled()) return googleFail(req, res, 'google_off');
+    if (req.query.error) return googleFail(req, res, 'google_denied');
+
+    // Check the state against the signed cookie set by /start (blocks forged sign-ins).
+    const raw = parseCookies(req).vx_gstate || '';
+    const [data, mac] = raw.split('.');
+    const expected = data ? Buffer.from(signUser('gstate:' + data)) : Buffer.alloc(0);
+    const given = Buffer.from(mac || '');
+    if (!data || expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) return googleFail(req, res, 'google_state');
+    let st;
+    try { st = JSON.parse(Buffer.from(data, 'base64url').toString('utf8')); } catch (_) { return googleFail(req, res, 'google_state'); }
+    if (!st || st.e < Date.now() || typeof req.query.state !== 'string' || req.query.state !== st.s) return googleFail(req, res, 'google_state');
+    if (typeof req.query.code !== 'string' || !req.query.code) return googleFail(req, res, 'google_failed');
+    if (!store.persistent) return googleFail(req, res, 'google_failed');
+
+    // Exchange the code for Google's ID token, directly with Google over HTTPS.
+    const tokenRes = await fetch(GOOGLE_TOKEN_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code: req.query.code, client_id: GOOGLE_CLIENT_ID, client_secret: GOOGLE_CLIENT_SECRET,
+        redirect_uri: googleRedirectUri(req), grant_type: 'authorization_code',
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    const tokens = await tokenRes.json().catch(() => ({}));
+    if (!tokenRes.ok || !tokens.id_token) {
+      console.error('Google sign-in: token exchange failed', tokenRes.status, tokens.error || '');
+      return googleFail(req, res, 'google_failed');
+    }
+    /* The ID token came straight from Google's token endpoint over TLS, so its
+       contents can be read without checking the signature (Google's guidance);
+       the audience, issuer, expiry and email checks below still apply. */
+    let claims;
+    try { claims = JSON.parse(Buffer.from(String(tokens.id_token).split('.')[1], 'base64url').toString('utf8')); } catch (_) { return googleFail(req, res, 'google_failed'); }
+    const issOk = claims.iss === 'https://accounts.google.com' || claims.iss === 'accounts.google.com';
+    const emailOk = claims.email_verified === true || claims.email_verified === 'true';
+    if (!issOk || claims.aud !== GOOGLE_CLIENT_ID || !claims.sub || Number(claims.exp) * 1000 < Date.now()) return googleFail(req, res, 'google_failed');
+    if (!claims.email || !emailOk) return googleFail(req, res, 'google_email');
+
+    const email = String(claims.email).toLowerCase().slice(0, 200);
+    const name = String(claims.name || claims.given_name || email.split('@')[0]).trim().slice(0, 120);
+    await store.ensure('users');
+    const users = store.read('users', []);
+    let user = users.find((u) => u.googleId === claims.sub) || users.find((u) => u.email === email);
+    if (user) {
+      /* Link Google to an existing account with the same email: Google has confirmed
+         the address. If that account was never verified, someone else may have created
+         it with this email, so its password is removed and its sessions are ended. */
+      if (!user.emailVerified && user.googleId !== claims.sub) {
+        user.passwordHash = '';
+        user.tokenVersion = (user.tokenVersion || 0) + 1;
+      }
+      user.googleId = claims.sub;
+      user.emailVerified = true;
+      delete user.verify;
+      user.lastLoginAt = new Date().toISOString();
+    } else {
+      user = {
+        id: crypto.randomUUID(), name, email, phone: '', passwordHash: '', googleId: claims.sub,
+        tokenVersion: 0, emailVerified: true, createdAt: new Date().toISOString(), lastLoginAt: new Date().toISOString(),
+      };
+      users.push(user);
+    }
+    store.write('users', users);
+    res.setHeader('Set-Cookie', [
+      googleStateCookie(req, '', 0),
+      userCookie(req, createUserSession(user), USER_SESSION_TTL_MS / 1000),
+    ]);
+    res.redirect(302, st.n || '/account.html');
+  } catch (err) {
+    console.error('Google sign-in error:', err.message);
+    return googleFail(req, res, 'google_failed');
+  }
+});
+
+app.get('/api/account/me', async (req, res, next) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store');
+    const user = await getUser(req);
+    if (!user) return res.json({ user: null, google: googleEnabled() });
+    res.json(await accountResponse(user));
+  } catch (err) { next(err); }
+});
+
+app.post('/api/account/signup', smallJson, requireUserHeader, async (req, res, next) => {
+  try {
+    if (!store.persistent) return res.status(503).json({ error: 'Accounts cannot be created right now. Please email or WhatsApp us instead.' });
+    if (!(await signupLimiter(req.ip))) return res.status(429).json({ error: 'Too many accounts created from this network. Please try again later.' });
+    const b = req.body || {};
+    const name = str(b.name, 120);
+    const email = str(b.email, 200).toLowerCase();
+    const phone = str(b.phone, 40);
+    const password = typeof b.password === 'string' ? b.password : '';
+    if (!name) throw new HttpError(400, 'Please enter your full name.');
+    if (!EMAIL_RE.test(email)) throw new HttpError(400, 'Please enter a valid email address.');
+    if (!validPhone(phone)) throw new HttpError(400, 'Please enter a valid phone number with at least 10 digits.');
+    if (password.length < 8) throw new HttpError(400, 'Your password must be at least 8 characters.');
+    if (password.length > 200) throw new HttpError(400, 'Your password is too long.');
+    const passwordHash = await hashPassword(password);
+    await Promise.all([store.ensure('users'), store.ensure('messages')]);
+    let users = store.read('users', []);
+    const existing = users.find((u) => u.email === email);
+    if (existing) {
+      /* Someone may have registered this email without owning it. An account that was
+         never verified, is older than 30 minutes and never sent anything is replaced,
+         so the real owner can still sign up. */
+      const stale = mailer.enabled() && !existing.emailVerified &&
+        Date.now() - Date.parse(existing.createdAt) > 30 * 60 * 1000 &&
+        !store.read('messages', []).some((m) => m.userId === existing.id);
+      if (!stale) throw new HttpError(409, 'An account with this email already exists. Please sign in instead.');
+      users = users.filter((u) => u.id !== existing.id);
+    }
+    const user = { id: crypto.randomUUID(), name, email, phone, passwordHash, tokenVersion: 0, emailVerified: false, createdAt: new Date().toISOString(), lastLoginAt: new Date().toISOString() };
+    let mailSent = null;
+    if (mailer.enabled()) {
+      const code = newCode(user, 'verify');
+      mailSent = await sendCode(user, 'verify', code);
+    }
+    users.push(user);
+    store.write('users', users);
+    res.setHeader('Set-Cookie', userCookie(req, createUserSession(user), USER_SESSION_TTL_MS / 1000));
+    res.status(201).json(await accountResponse(user, mailSent === false ? { mailError: 'Your account was created, but we could not send the verification email. Please use "Send a new code".' } : {}));
+  } catch (err) { next(err); }
+});
+
+app.post('/api/account/login', smallJson, requireUserHeader, async (req, res, next) => {
+  try {
+    if (!(await userLoginLimiter(req.ip))) return res.status(429).json({ error: 'Too many sign-in attempts. Please wait 15 minutes and try again.' });
+    const b = req.body || {};
+    const email = str(b.email, 200).toLowerCase();
+    const password = typeof b.password === 'string' ? b.password.slice(0, 200) : '';
+    if (!(await accountLoginLimiter(email))) return res.status(429).json({ error: 'Too many sign-in attempts for this account. Please wait 15 minutes, or reset your password.' });
+    await store.ensure('users');
+    const users = store.read('users', []);
+    const user = users.find((u) => u.email === email);
+    if (user && !user.passwordHash && user.googleId) {
+      throw new HttpError(400, 'This account signs in with Google. Use "Continue with Google", or reset your password to add one.');
+    }
+    const ok = await verifyPassword(password, user ? user.passwordHash : DUMMY_HASH);
+    if (!user || !ok) throw new HttpError(401, 'Incorrect email or password.');
+    user.lastLoginAt = new Date().toISOString();
+    store.write('users', users);
+    res.setHeader('Set-Cookie', userCookie(req, createUserSession(user), USER_SESSION_TTL_MS / 1000));
+    res.json(await accountResponse(user));
+  } catch (err) { next(err); }
+});
+
+app.post('/api/account/logout', requireUserHeader, (req, res) => {
+  res.setHeader('Set-Cookie', userCookie(req, '', 0));
   res.json({ ok: true });
+});
 
-  // Copy internship applications to Google Sheets after replying, so the applicant never waits on it.
-  if (type === 'internship' && process.env.SHEETS_WEBHOOK_URL) {
-    const result = await sendToSheets(msg);
-    const all = store.read('messages', []);
-    const saved = all.find((m) => m.id === msg.id);
-    if (saved) { saved.sheets = result; store.write('messages', all); }
-  }
+/* Confirm the email address with the 6-digit code. */
+app.post('/api/account/verify', smallJson, requireUserHeader, async (req, res, next) => {
+  try {
+    const user = await getUser(req);
+    if (!user) throw new HttpError(401, 'Please sign in again.');
+    if (user.emailVerified) return res.json(await accountResponse(user));
+    if (!(await codeLimiter(req.ip))) throw new HttpError(429, 'Too many attempts. Please wait 15 minutes and try again.');
+    const users = store.read('users', []);
+    const u = users.find((x) => x.id === user.id);
+    const problem = checkCode(u, 'verify', req.body && req.body.code);
+    if (!problem) u.emailVerified = true;
+    store.write('users', users);
+    if (problem) throw new HttpError(400, problem);
+    res.json(await accountResponse(u));
+  } catch (err) { next(err); }
+});
+
+/* Send a new verification code (at most one a minute). */
+app.post('/api/account/verify/resend', requireUserHeader, async (req, res, next) => {
+  try {
+    const user = await getUser(req);
+    if (!user) throw new HttpError(401, 'Please sign in again.');
+    if (!needsVerification(user)) return res.json(await accountResponse(user));
+    if (user.verify && Date.now() - user.verify.sentAt < CODE_RESEND_MS) {
+      throw new HttpError(429, 'Please wait a minute before asking for another code.');
+    }
+    if (!(await mailLimiter(req.ip))) throw new HttpError(429, 'Too many emails requested. Please try again later.');
+    const users = store.read('users', []);
+    const u = users.find((x) => x.id === user.id);
+    const code = newCode(u, 'verify');
+    if (!(await sendCode(u, 'verify', code))) throw new HttpError(502, 'We could not send the email right now. Please try again in a few minutes.');
+    store.write('users', users);
+    res.json(await accountResponse(u, { sent: true }));
+  } catch (err) { next(err); }
+});
+
+/* Forgotten password: email a reset code. Always answers the same way, so it
+   never reveals whether an email address has an account. */
+app.post('/api/account/forgot', smallJson, requireUserHeader, async (req, res, next) => {
+  try {
+    if (!mailer.enabled()) throw new HttpError(503, 'Password reset by email is not available yet. Please contact us and we will reset it for you.');
+    if (!(await mailLimiter(req.ip))) throw new HttpError(429, 'Too many emails requested. Please try again later.');
+    const email = str(req.body && req.body.email, 200).toLowerCase();
+    if (!EMAIL_RE.test(email)) throw new HttpError(400, 'Please enter a valid email address.');
+    await store.ensure('users');
+    const users = store.read('users', []);
+    const u = users.find((x) => x.email === email);
+    if (u && !(u.reset && Date.now() - u.reset.sentAt < CODE_RESEND_MS)) {
+      const code = newCode(u, 'reset');
+      if (await sendCode(u, 'reset', code)) store.write('users', users);
+    }
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
+/* Set a new password with the emailed code. This also proves the email address. */
+app.post('/api/account/reset', smallJson, requireUserHeader, async (req, res, next) => {
+  try {
+    if (!(await codeLimiter(req.ip))) throw new HttpError(429, 'Too many attempts. Please wait 15 minutes and try again.');
+    const b = req.body || {};
+    const email = str(b.email, 200).toLowerCase();
+    const password = typeof b.password === 'string' ? b.password : '';
+    if (password.length < 8) throw new HttpError(400, 'Your new password must be at least 8 characters.');
+    if (password.length > 200) throw new HttpError(400, 'Your new password is too long.');
+    await store.ensure('users');
+    const users = store.read('users', []);
+    const u = users.find((x) => x.email === email);
+    if (!u) throw new HttpError(400, 'That code is not correct. Please check the email and try again.');
+    const problem = checkCode(u, 'reset', b.code);
+    if (problem) { store.write('users', users); throw new HttpError(400, problem); }
+    u.passwordHash = await hashPassword(password);
+    u.tokenVersion = (u.tokenVersion || 0) + 1; // sign out every other device
+    u.emailVerified = true;
+    delete u.verify;
+    u.lastLoginAt = new Date().toISOString();
+    store.write('users', users);
+    res.setHeader('Set-Cookie', userCookie(req, createUserSession(u), USER_SESSION_TTL_MS / 1000));
+    res.json(await accountResponse(u));
+  } catch (err) { next(err); }
+});
+
+/* ---------- attached documents ---------- */
+
+/* Signed-in visitors attach files to an internship application (resume, CV,
+   certificates) or a booking (project brief, drawings, spreadsheets). Each file
+   is uploaded on its own as soon as it is chosen, then linked to the
+   application when the form is sent. Only the admin panel can download them. */
+const ATTACH_MAX_BYTES = 4 * 1024 * 1024; // Vercel accepts request bodies up to 4.5 MB
+const ATTACH_LIMITS = { internship: 3, booking: 5 };
+const ATTACH_PENDING_TTL_MS = 24 * 60 * 60 * 1000;
+const attachLimiter = rateLimiter('att', 40, 60 * 60 * 1000);
+
+/* Allowed file types, checked against the file's first bytes (not just its name). */
+const ZIP_SIG = (b) => b.length > 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04;
+const OLE_SIG = (b) => b.length > 8 && b.readUInt32BE(0) === 0xd0cf11e0 && b.readUInt32BE(4) === 0xa1b11ae1;
+const isText = (b) => !b.subarray(0, 8192).includes(0);
+const FILE_TYPES = {
+  pdf: { mime: 'application/pdf', ok: (b) => b.toString('latin1', 0, 5) === '%PDF-' },
+  doc: { mime: 'application/msword', ok: OLE_SIG },
+  docx: { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ok: ZIP_SIG },
+  odt: { mime: 'application/vnd.oasis.opendocument.text', ok: ZIP_SIG },
+  rtf: { mime: 'application/rtf', ok: (b) => b.toString('latin1', 0, 5) === '{\\rtf' },
+  txt: { mime: 'text/plain', ok: isText },
+  ppt: { mime: 'application/vnd.ms-powerpoint', ok: OLE_SIG },
+  pptx: { mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', ok: ZIP_SIG },
+  xls: { mime: 'application/vnd.ms-excel', ok: OLE_SIG },
+  xlsx: { mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ok: ZIP_SIG },
+  csv: { mime: 'text/csv', ok: isText },
+  png: { mime: 'image/png', ok: (b) => b.length > 8 && b[0] === 0x89 && b.toString('ascii', 1, 4) === 'PNG' },
+  jpg: { mime: 'image/jpeg', ok: (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  jpeg: { mime: 'image/jpeg', ok: (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  webp: { mime: 'image/webp', ok: (b) => b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP' },
+  zip: { mime: 'application/zip', ok: ZIP_SIG },
+};
+
+/* A file name that is safe to store and show: no folders, no control characters. */
+function cleanFileName(raw) {
+  let name = '';
+  try { name = decodeURIComponent(String(raw || '')); } catch (_) { name = String(raw || ''); }
+  name = name.split(/[\\/]/).pop().replace(/[\u0000-\u001f\u007f"<>|:*?]/g, '').replace(/\s+/g, ' ').trim();
+  return name.slice(-120) || 'file';
+}
+
+/* Removes this visitor's uploads that were never sent with a form (after 24 hours). */
+async function prunePendingAttachments(userId) {
+  const all = store.read('attachments', []);
+  const cutoff = Date.now() - ATTACH_PENDING_TTL_MS;
+  const stale = all.filter((a) => a.userId === userId && !a.messageId && Date.parse(a.createdAt) < cutoff);
+  if (!stale.length) return all;
+  const rest = all.filter((a) => !stale.includes(a));
+  store.write('attachments', rest);
+  await store.deleteAttachments(stale.map((a) => a.id));
+  return rest;
+}
+
+app.post('/api/account/attachments', requireUserHeader, express.raw({ type: () => true, limit: '4600kb' }), async (req, res, next) => {
+  try {
+    if (!store.persistent) throw new HttpError(503, 'Files cannot be uploaded right now. Please email them to us instead.');
+    const user = await getUser(req);
+    if (!user) throw new HttpError(401, 'Please sign in again.');
+    if (needsVerification(user)) throw new HttpError(403, 'Please verify your email address first.');
+    if (!(await attachLimiter('u:' + user.id))) throw new HttpError(429, 'Too many files uploaded. Please try again later.');
+    const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    if (!buf.length) throw new HttpError(400, 'The file is empty.');
+    if (buf.length > ATTACH_MAX_BYTES) throw new HttpError(413, 'Each file can be up to 4 MB.');
+    const name = cleanFileName(req.get('X-File-Name'));
+    const ext = (name.match(/\.([a-z0-9]+)$/i) || [])[1];
+    const type = ext && FILE_TYPES[ext.toLowerCase()];
+    if (!type) throw new HttpError(400, 'This file type is not supported. Please upload a PDF, Word, PowerPoint, Excel, text, image or ZIP file.');
+    if (!type.ok(buf)) throw new HttpError(400, `"${name}" does not look like a real .${ext.toLowerCase()} file. Please check the file and try again.`);
+    await store.ensure('attachments');
+    const all = await prunePendingAttachments(user.id);
+    if (all.filter((a) => a.userId === user.id && !a.messageId).length >= 10) {
+      throw new HttpError(429, 'You have too many files waiting to be sent. Remove some, or send your form first.');
+    }
+    const att = { id: crypto.randomBytes(16).toString('hex'), userId: user.id, name, size: buf.length, mime: type.mime, createdAt: new Date().toISOString(), messageId: '' };
+    store.writeAttachment(att.id, buf);
+    all.push(att);
+    store.write('attachments', all);
+    res.status(201).json({ id: att.id, name: att.name, size: att.size });
+  } catch (err) { next(err); }
+});
+
+/* Remove a file the visitor chose by mistake (only before the form is sent). */
+app.delete('/api/account/attachments/:id', requireUserHeader, async (req, res, next) => {
+  try {
+    const user = await getUser(req);
+    if (!user) throw new HttpError(401, 'Please sign in again.');
+    await store.ensure('attachments');
+    const all = store.read('attachments', []);
+    const att = all.find((a) => a.id === req.params.id && a.userId === user.id && !a.messageId);
+    if (!att) throw new HttpError(404, 'File not found.');
+    store.write('attachments', all.filter((a) => a !== att));
+    await store.deleteAttachments([att.id]);
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
+app.put('/api/account/profile', smallJson, requireUserHeader, async (req, res, next) => {
+  try {
+    const user = await getUser(req);
+    if (!user) throw new HttpError(401, 'Please sign in again.');
+    const name = str(req.body && req.body.name, 120);
+    const phone = str(req.body && req.body.phone, 40);
+    if (!name) throw new HttpError(400, 'Please enter your full name.');
+    if (!validPhone(phone)) throw new HttpError(400, 'Please enter a valid phone number with at least 10 digits.');
+    const users = store.read('users', []);
+    const u = users.find((x) => x.id === user.id);
+    u.name = name;
+    u.phone = phone;
+    store.write('users', users);
+    res.json(await accountResponse(u));
+  } catch (err) { next(err); }
+});
+
+app.post('/api/account/password', smallJson, requireUserHeader, async (req, res, next) => {
+  try {
+    const user = await getUser(req);
+    if (!user) throw new HttpError(401, 'Please sign in again.');
+    const current = String((req.body && req.body.current) || '');
+    const next_ = String((req.body && req.body.next) || '');
+    // Accounts created with Google have no password yet and can set one without the current password.
+    if (user.passwordHash && !(await verifyPassword(current, user.passwordHash))) throw new HttpError(400, 'Your current password is not correct.');
+    if (next_.length < 8) throw new HttpError(400, 'Your new password must be at least 8 characters.');
+    if (next_.length > 200) throw new HttpError(400, 'Your new password is too long.');
+    const passwordHash = await hashPassword(next_);
+    const users = store.read('users', []);
+    const u = users.find((x) => x.id === user.id);
+    u.passwordHash = passwordHash;
+    u.tokenVersion = (u.tokenVersion || 0) + 1; // sign out other devices
+    store.write('users', users);
+    res.setHeader('Set-Cookie', userCookie(req, createUserSession(u), USER_SESSION_TTL_MS / 1000));
+    res.json({ ok: true });
   } catch (err) { next(err); }
 });
 
@@ -658,7 +1302,7 @@ app.put('/api/admin/lists', requireAdmin, smallJson, (req, res) => {
 
 app.get('/api/admin/content', requireAdmin, (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ ...content, aiEnabled: chatbot.aiEnabled() });
+  res.json({ ...content, aiEnabled: chatbot.aiEnabled(), mailMode: mailer.MODE, googleEnabled: googleEnabled() });
 });
 
 app.put('/api/admin/chatbot', requireAdmin, smallJson, (req, res) => {
@@ -766,26 +1410,121 @@ async function cleanupUploads() {
 
 /* ---------- admin: messages ---------- */
 
-app.get('/api/admin/messages', requireAdmin, (req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
-  res.json(store.read('messages', []));
+app.get('/api/admin/messages', requireAdmin, async (req, res, next) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store');
+    await store.ensure('messages');
+    res.json({ messages: store.read('messages', []), statuses: STATUSES });
+  } catch (err) { next(err); }
 });
 
-app.patch('/api/admin/messages/:id', requireAdmin, smallJson, (req, res) => {
-  const messages = store.read('messages', []);
-  const msg = messages.find((m) => m.id === req.params.id);
-  if (!msg) throw new HttpError(404, 'Message not found.');
-  msg.read = Boolean(req.body && req.body.read);
-  store.write('messages', messages);
-  res.json(msg);
+app.patch('/api/admin/messages/:id', requireAdmin, smallJson, async (req, res, next) => {
+  try {
+    await store.ensure('messages');
+    const messages = store.read('messages', []);
+    const msg = messages.find((m) => m.id === req.params.id);
+    if (!msg) throw new HttpError(404, 'Message not found.');
+    const b = req.body || {};
+    if (typeof b.read === 'boolean') msg.read = b.read;
+    if (b.status !== undefined) {
+      if (!STATUSES[msg.type] || !STATUSES[msg.type][b.status]) throw new HttpError(400, 'Invalid status.');
+      msg.status = b.status;
+      msg.read = true;
+    }
+    store.write('messages', messages);
+    res.json(msg);
+  } catch (err) { next(err); }
 });
 
-app.delete('/api/admin/messages/:id', requireAdmin, (req, res) => {
-  const messages = store.read('messages', []);
-  const rest = messages.filter((m) => m.id !== req.params.id);
-  if (rest.length === messages.length) throw new HttpError(404, 'Message not found.');
-  store.write('messages', rest);
-  res.json({ ok: true });
+app.delete('/api/admin/messages/:id', requireAdmin, async (req, res, next) => {
+  try {
+    await Promise.all([store.ensure('messages'), store.ensure('attachments')]);
+    const messages = store.read('messages', []);
+    const rest = messages.filter((m) => m.id !== req.params.id);
+    if (rest.length === messages.length) throw new HttpError(404, 'Message not found.');
+    store.write('messages', rest);
+    // Delete the files sent with this message too.
+    const all = store.read('attachments', []);
+    const gone = all.filter((a) => a.messageId === req.params.id);
+    if (gone.length) {
+      store.write('attachments', all.filter((a) => a.messageId !== req.params.id));
+      await store.deleteAttachments(gone.map((a) => a.id));
+    }
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
+/* Download a file sent with an application or booking. Always offered as a
+   download (never shown in the browser), so a file can never run as a web page. */
+app.get('/api/admin/attachments/:id', requireAdmin, async (req, res, next) => {
+  try {
+    await store.ensure('attachments');
+    const att = store.read('attachments', []).find((a) => a.id === req.params.id);
+    const buf = att && (await store.readAttachment(att.id));
+    if (!buf) throw new HttpError(404, 'This file is no longer available.');
+    const ascii = att.name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(att.name)}`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.send(buf);
+  } catch (err) { next(err); }
+});
+
+/* ---------- admin: visitor accounts ---------- */
+
+app.get('/api/admin/users', requireAdmin, async (req, res, next) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store');
+    await Promise.all([store.ensure('users'), store.ensure('messages')]);
+    const messages = store.read('messages', []);
+    res.json(store.read('users', []).map((u) => ({
+      id: u.id, name: u.name, email: u.email, phone: u.phone, createdAt: u.createdAt, lastLoginAt: u.lastLoginAt || '', emailVerified: !!u.emailVerified, google: !!u.googleId,
+      internships: messages.filter((m) => m.userId === u.id && m.type === 'internship').length,
+      bookings: messages.filter((m) => m.userId === u.id && m.type === 'booking').length,
+    })).reverse());
+  } catch (err) { next(err); }
+});
+
+app.post('/api/admin/users/:id/password', requireAdmin, smallJson, async (req, res, next) => {
+  try {
+    const password = String((req.body && req.body.password) || '');
+    if (password.length < 8) throw new HttpError(400, 'The new password must be at least 8 characters.');
+    const passwordHash = await hashPassword(password);
+    await store.ensure('users');
+    const users = store.read('users', []);
+    const u = users.find((x) => x.id === req.params.id);
+    if (!u) throw new HttpError(404, 'Account not found. Reload the page.');
+    u.passwordHash = passwordHash;
+    u.tokenVersion = (u.tokenVersion || 0) + 1;
+    store.write('users', users);
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
+/* Mark an email address as verified by hand, for example after checking it by phone. */
+app.post('/api/admin/users/:id/verify', requireAdmin, async (req, res, next) => {
+  try {
+    await store.ensure('users');
+    const users = store.read('users', []);
+    const u = users.find((x) => x.id === req.params.id);
+    if (!u) throw new HttpError(404, 'Account not found. Reload the page.');
+    u.emailVerified = true;
+    delete u.verify;
+    store.write('users', users);
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
+app.delete('/api/admin/users/:id', requireAdmin, async (req, res, next) => {
+  try {
+    await store.ensure('users');
+    const users = store.read('users', []);
+    const rest = users.filter((u) => u.id !== req.params.id);
+    if (rest.length === users.length) throw new HttpError(404, 'Account not found. Reload the page.');
+    store.write('users', rest);
+    res.json({ ok: true });
+  } catch (err) { next(err); }
 });
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));

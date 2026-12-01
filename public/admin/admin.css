@@ -179,3 +179,18 @@ button.tile:hover { border-color: var(--ink-2); }
   input, select, textarea { font-size: 16px !important; }
   .btn, .icon-btn { min-height: 40px; }
 }
+
+/* Status control on applications and bookings, and the accounts search box */
+.msg-actions { align-items: center; }
+.status-ctl { display: inline-flex; align-items: center; gap: 8px; font-size: .85rem; font-weight: 500; margin-right: 6px; }
+.status-select, .search-input { padding: .45rem .65rem; border: 1px solid #cfcbd8; border-radius: 6px; background: #fff; font: inherit; font-size: .88rem; }
+.search-input { width: 100%; padding: .6rem .8rem; }
+.status-select:focus, .search-input:focus { outline: none; border-color: var(--purple); box-shadow: 0 0 0 3px var(--purple-tint); }
+
+/* Files attached to applications and bookings */
+.msg-files { margin: 0 0 14px; padding: 12px 14px; border: 1px solid #e4e1ec; border-radius: 8px; background: #faf9fc; font-size: .9rem; }
+.msg-files b { display: block; margin-bottom: 6px; }
+.msg-files ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.msg-files li { display: flex; gap: 10px; align-items: baseline; }
+.msg-files a { color: var(--purple); font-weight: 500; word-break: break-all; }
+.msg-files span { color: var(--muted); font-size: .82rem; flex: none; }

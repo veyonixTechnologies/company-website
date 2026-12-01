@@ -46,7 +46,8 @@
         </ul>
       </nav>
       <div class="nav-end">
-        <a href="/book.html" class="btn btn-primary btn-sm">Book a service</a>
+        <a href="/account.html" class="nav-account" data-account-link>Sign in</a>
+        <a href="/book.html" class="btn btn-primary btn-sm nav-cta">Book a Service</a>
         <button class="nav-toggle" type="button" aria-label="Open menu" aria-expanded="false">
           <svg class="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
           <svg class="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
@@ -56,57 +57,112 @@
   </header>
 
   <main id="main">
-    <section class="page-head dark bg-tech">
+    <section class="page-head dark bg-tech hero-band">
       <div class="container">
         <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a> / Book a Service</nav>
         <span class="label">Book a Service</span>
-        <h1 data-text="book.title" data-label="Book: main heading">Tell us about your project</h1>
-        <p data-text="book.intro" data-label="Book: introduction">Fill in the form with as much detail as you can. We will read it and contact you to arrange a first conversation.</p>
+        <h1 data-text="book.title" data-label="Book: main heading">Have an idea? Let's engineer it.</h1>
+        <p data-text="book.intro" data-label="Book: introduction">From websites and AI applications to IoT devices and smart automation, our software and hardware team designs, builds and supports technology that solves real problems. Tell us what you need and we will take it from there.</p>
+        <div class="btn-row">
+          <a href="#request" class="btn btn-primary">Start your request</a>
+          <a href="/services.html" class="btn btn-secondary">Explore our services</a>
+        </div>
+        <ul class="trust-row">
+          <li><strong data-text="book.trust.1" data-label="Book: highlight 1">Free first consultation</strong><span data-text="book.trust.1b" data-label="Book: highlight 1 detail">No cost, no commitment</span></li>
+          <li><strong data-text="book.trust.2" data-label="Book: highlight 2">Written plan first</strong><span data-text="book.trust.2b" data-label="Book: highlight 2 detail">Scope, timeline and cost before work starts</span></li>
+          <li><strong data-text="book.trust.3" data-label="Book: highlight 3">Software and hardware</strong><span data-text="book.trust.3b" data-label="Book: highlight 3 detail">Device, firmware and app under one roof</span></li>
+        </ul>
       </div>
     </section>
 
-    <section class="section">
+    <section class="section section-tight">
       <div class="container">
-        <div class="split split-main-left">
-          <form class="form" data-form="booking" data-loading="Sending your request..." data-success="Thank you. Your request has been sent and we will contact you using the details you gave." novalidate>
-            <div class="field" style="margin-bottom:20px">
-              <span class="field-label">Service type <span class="req">*</span></span>
-              <div class="choices">
-                <div class="choice">
-                  <input type="radio" id="cat-software" name="category" value="software" required>
-                  <label for="cat-software">Software<span>Web, apps, AI, custom</span></label>
-                </div>
-                <div class="choice">
-                  <input type="radio" id="cat-hardware" name="category" value="hardware">
-                  <label for="cat-hardware">Hardware<span>IoT, embedded, automation</span></label>
-                </div>
-                <div class="choice">
-                  <input type="radio" id="cat-both" name="category" value="both">
-                  <label for="cat-both">Both<span>Device and software</span></label>
-                </div>
-              </div>
-              <div class="error">Please choose a service type.</div>
+        <div class="section-head">
+          <span class="label">Popular requests</span>
+          <h2 data-text="book.pick.title" data-label="Book: popular requests heading">What can we build for you?</h2>
+          <p data-text="book.pick.text" data-label="Book: popular requests text">Pick a starting point and we will fill in the form for you. Not sure? Choose "Not sure yet" and describe your idea.</p>
+        </div>
+        <div class="pick-grid">
+          <button type="button" class="pick-card" data-pick-category="software" data-pick-service="Web Application Development">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3M7 9l-2 2 2 2M17 9l2 2-2 2M13 8l-2 6"/></svg>
+            <strong>Websites and web apps</strong>
+            <span>Company websites, portals, dashboards and booking systems.</span>
+          </button>
+          <button type="button" class="pick-card" data-pick-category="software" data-pick-service="AI-Based Application Development">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/><path d="M10 14l1.5-4 1.5 4M10.5 13h2M15 10v4"/></svg>
+            <strong>AI and machine learning</strong>
+            <span>Chatbots, predictions, image and data analysis for your business.</span>
+          </button>
+          <button type="button" class="pick-card" data-pick-category="hardware" data-pick-service="IoT-Based Solutions">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1"/><path d="M2 9a14 14 0 0 1 20 0"/></svg>
+            <strong>IoT and embedded systems</strong>
+            <span>Connected devices, sensors and remote monitoring with ESP32 and more.</span>
+          </button>
+          <button type="button" class="pick-card" data-pick-category="both" data-pick-service="Business Automation Solutions">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
+            <strong>Automation</strong>
+            <span>Remove repetitive work in your office, shop floor, farm or home.</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section class="section alt" id="request">
+      <div class="container">
+        <div class="workspace">
+          <div class="workspace-main">
+          <div class="form auth-gate" data-auth-gate="booking">
+            <div class="gate-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
+            <h2>Sign in to book a service</h2>
+            <p data-text="book.gate" data-label="Book: sign-in message">Sign in or create a free account to send your request. Your requests stay in one place, and you can follow their status from your account.</p>
+            <div class="btn-row">
+              <a href="/account.html?mode=signup" class="btn btn-primary" data-auth-next="signup">Create a free account</a>
+              <a href="/account.html?mode=login" class="btn btn-secondary" data-auth-next="login">Sign in</a>
+            </div>
+            <div class="gate-google" data-google hidden>
+              <div class="or-divider"><span>or</span></div>
+              <a class="btn btn-google" data-google-btn href="/api/account/google/start"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.7 6c4.5-4.2 6.9-10.3 6.9-17.7z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.2 1.5-5 2.3-8.2 2.3-6.2 0-11.5-4.1-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>Continue with Google</a>
+            </div>
+            <p class="form-note">Just have a question? <a href="/contact.html" class="text-link">Use the contact form</a>, no account needed.</p>
+          </div>
+
+          <div class="form auth-gate" data-verify-gate="booking" hidden>
+            <div class="gate-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></div>
+            <h2>Verify your email to book</h2>
+            <p>We sent a 6-digit code to <strong data-verify-email></strong>. Verify your email address, then come back here to send your request.</p>
+            <div class="btn-row"><a href="/account.html" class="btn btn-primary" data-verify-link>Verify my email</a></div>
+          </div>
+
+          <div class="auth-bar" data-auth-bar="booking" hidden>
+            <span>Booking as <strong data-bar-name></strong> <span class="muted-sm" data-bar-email></span></span>
+            <button type="button" class="link-btn" data-sign-out>Not you? Sign out</button>
+          </div>
+
+          <form class="form form-steps" data-form="booking" data-auth="required" data-loading="Sending your request..." data-success-panel="#book-success" novalidate hidden>
+            <div class="form-title">
+              <h2>Project request</h2>
+              <p>Takes about 3 minutes. Fields marked <span class="req">*</span> are required.</p>
             </div>
 
-            <div class="form-grid">
+            <fieldset class="step-block">
+              <legend class="step-head"><span class="step-no">1</span><span><strong>What do you need?</strong><small>Choose the kind of work and the closest service.</small></span></legend>
               <div class="field">
-                <label for="b-name">Full name <span class="req">*</span></label>
-                <input id="b-name" name="name" type="text" autocomplete="name" maxlength="120" required>
-                <div class="error">Please enter your name.</div>
-              </div>
-              <div class="field">
-                <label for="b-org">Company or organisation</label>
-                <input id="b-org" name="organisation" type="text" autocomplete="organization" maxlength="200">
-              </div>
-              <div class="field">
-                <label for="b-email">Email <span class="req">*</span></label>
-                <input id="b-email" name="email" type="email" autocomplete="email" maxlength="200" required>
-                <div class="error">Please enter a valid email address.</div>
-              </div>
-              <div class="field">
-                <label for="b-phone">Phone <span class="req">*</span></label>
-                <input id="b-phone" name="phone" type="tel" autocomplete="tel" maxlength="40" required>
-                <div class="error">Please enter your phone number.</div>
+                <span class="field-label">Service type <span class="req">*</span></span>
+                <div class="choices">
+                  <div class="choice">
+                    <input type="radio" id="cat-software" name="category" value="software" required>
+                    <label for="cat-software">Software<span>Web, apps, AI, custom software</span></label>
+                  </div>
+                  <div class="choice">
+                    <input type="radio" id="cat-hardware" name="category" value="hardware">
+                    <label for="cat-hardware">Hardware<span>IoT, embedded, automation</span></label>
+                  </div>
+                  <div class="choice">
+                    <input type="radio" id="cat-both" name="category" value="both">
+                    <label for="cat-both">Both<span>A device and the software for it</span></label>
+                  </div>
+                </div>
+                <div class="error">Please choose a service type.</div>
               </div>
               <div class="field">
                 <label for="b-service">Service needed</label>
@@ -136,50 +192,107 @@
                   </optgroup>
                 </select>
               </div>
+            </fieldset>
+
+            <fieldset class="step-block">
+              <legend class="step-head"><span class="step-no">2</span><span><strong>Tell us about your project</strong><small>The more we know, the better our first conversation will be.</small></span></legend>
               <div class="field">
-                <label for="b-budget">Budget</label>
-                <select id="b-budget" name="budget">
-                  <option value="">Prefer to discuss</option>
-                  <option>Under 25,000 INR</option>
-                  <option>25,000 to 75,000 INR</option>
-                  <option>75,000 to 2,00,000 INR</option>
-                  <option>Above 2,00,000 INR</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="b-timeline">Timeline</label>
-                <select id="b-timeline" name="timeline">
-                  <option value="">Flexible</option>
-                  <option>Within 2 weeks</option>
-                  <option>1 to 2 months</option>
-                  <option>3 to 6 months</option>
-                  <option>More than 6 months</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="b-date">Preferred date for a call</label>
-                <input id="b-date" name="date" type="date">
-              </div>
-              <div class="field full">
                 <label for="b-message">Project details <span class="req">*</span></label>
-                <textarea id="b-message" name="message" maxlength="5000" placeholder="What do you want to build? Mention key features and any existing systems or hardware." required></textarea>
+                <textarea id="b-message" name="message" maxlength="5000" rows="6" placeholder="What problem should it solve? Who will use it? Mention key features, any existing systems or hardware, and anything you have already tried." required></textarea>
                 <div class="error">Please describe your project.</div>
               </div>
-            </div>
+              <div class="form-grid">
+                <div class="field">
+                  <label for="b-timeline">When do you need it?</label>
+                  <select id="b-timeline" name="timeline">
+                    <option value="">Flexible</option>
+                    <option>Within 2 weeks</option>
+                    <option>1 to 2 months</option>
+                    <option>3 to 6 months</option>
+                    <option>More than 6 months</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="b-date">Preferred date for a call</label>
+                  <input id="b-date" name="date" type="date" data-min-today>
+                </div>
+              </div>
+            </fieldset>
+
+            <fieldset class="step-block">
+              <legend class="step-head"><span class="step-no">3</span><span><strong>Supporting documents</strong><small>Optional. A brief, requirements, sketches, photos or spreadsheets help us understand faster.</small></span></legend>
+              <div class="dropzone" data-dropzone data-max="5">
+                <input type="file" id="b-files" class="dz-input" multiple accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.ppt,.pptx,.xls,.xlsx,.csv,.png,.jpg,.jpeg,.webp,.zip">
+                <label for="b-files" class="dz-area">
+                  <span class="dz-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg></span>
+                  <strong>Drag and drop files here</strong>
+                  <span>or <u>browse your device</u></span>
+                  <small>PDF, Word, PowerPoint, Excel, images or ZIP. Up to 5 files, 4 MB each.</small>
+                </label>
+                <p class="dz-error" role="alert" hidden></p>
+                <ul class="dz-list" aria-live="polite"></ul>
+                <span class="dz-count"></span>
+              </div>
+            </fieldset>
+
+            <fieldset class="step-block">
+              <legend class="step-head"><span class="step-no">4</span><span><strong>Your details</strong><small>So we can reach you about this request.</small></span></legend>
+              <div class="form-grid">
+                <div class="field">
+                  <label for="b-name">Full name <span class="req">*</span></label>
+                  <input id="b-name" name="name" type="text" autocomplete="name" maxlength="120" required>
+                  <div class="error">Please enter your name.</div>
+                </div>
+                <div class="field">
+                  <label for="b-org">Company or organisation</label>
+                  <input id="b-org" name="organisation" type="text" autocomplete="organization" maxlength="200" placeholder="Optional">
+                </div>
+                <div class="field">
+                  <label for="b-email">Email</label>
+                  <input id="b-email" name="email" type="email" autocomplete="email" maxlength="200" readonly>
+                  <div class="hint">Taken from your account.</div>
+                </div>
+                <div class="field">
+                  <label for="b-phone">Phone <span class="req">*</span></label>
+                  <input id="b-phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="40" pattern="[0-9+()\- ]{10,40}" required>
+                  <div class="error">Please enter a valid phone number.</div>
+                </div>
+              </div>
+            </fieldset>
+
             <div class="hp" aria-hidden="true"><label for="b-website">Leave this empty</label><input id="b-website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
-            <button type="submit" class="btn btn-primary btn-block" style="margin-top:22px">Send request</button>
-            <p class="form-note">By sending this form you agree to our <a href="/privacy.html" class="text-link">Privacy Policy</a>.</p>
+            <div class="form-submit">
+              <button type="submit" class="btn btn-primary btn-lg">Send my request</button>
+              <p class="form-note">You can follow the status of your request from your account. By sending this form you agree to our <a href="/privacy.html" class="text-link">Privacy Policy</a>.</p>
+            </div>
             <div class="form-status" role="status" aria-live="polite"></div>
           </form>
 
-          <aside class="grid">
-            <div class="side">
+          <div id="book-success" class="form success-panel" tabindex="-1" hidden>
+            <div class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg></div>
+            <h2 style="font-size:1.4rem">Request received</h2>
+            <p data-text="book.success" data-label="Book: message after sending">Thank you. Our team will read your request and contact you using the details in your account.</p>
+            <div class="btn-row" style="justify-content:center"><a href="/account.html" class="btn btn-primary">View my requests</a><a href="/book.html" class="btn btn-secondary">Send another request</a></div>
+          </div>
+          </div>
+
+          <aside class="workspace-side">
+            <div class="side-card">
               <h3>What happens next</h3>
-              <ul>
-                <li data-text="book.next.1" data-label="Book: next step 1">We read your request.</li>
-                <li data-text="book.next.2" data-label="Book: next step 2">We contact you to talk through the details.</li>
-                <li data-text="book.next.3" data-label="Book: next step 3">We send a written plan with scope, timeline and cost.</li>
-                <li data-text="book.next.4" data-label="Book: next step 4">Work starts once you approve the plan.</li>
+              <ol class="timeline">
+                <li><strong>We review your request</strong><span data-text="book.next.1" data-label="Book: next step 1">Our team reads your details and any documents you attach.</span></li>
+                <li><strong>A free first call</strong><span data-text="book.next.2" data-label="Book: next step 2">We talk through your goals and ask the right questions.</span></li>
+                <li><strong>A written plan</strong><span data-text="book.next.3" data-label="Book: next step 3">You receive the scope, timeline and cost in writing.</span></li>
+                <li><strong>We build it</strong><span data-text="book.next.4" data-label="Book: next step 4">Work starts once you approve the plan, with progress you can see.</span></li>
+              </ol>
+            </div>
+            <div class="side-card side-dark">
+              <h3>Why teams choose Veyonix</h3>
+              <ul class="check-list">
+                <li data-text="book.why.1" data-label="Book: why 1">Software and hardware engineered by one team</li>
+                <li data-text="book.why.2" data-label="Book: why 2">Clear plans and honest timelines</li>
+                <li data-text="book.why.3" data-label="Book: why 3">Support after delivery</li>
+                <li data-text="book.why.4" data-label="Book: why 4">MSME / Udyam registered company</li>
               </ul>
             </div>
             <ul class="details">
@@ -192,7 +305,7 @@
       </div>
     </section>
 
-    <section class="section alt">
+    <section class="section">
       <div class="container">
         <div class="section-head">
           <span class="label">Questions</span>
@@ -223,6 +336,7 @@
             <li><a href="/projects.html">Projects</a></li>
             <li><a href="/internship.html">Internship</a></li>
             <li><a href="/contact.html">Contact Us</a></li>
+            <li><a href="/account.html">My account</a></li>
           </ul>
         </div>
         <div>
@@ -252,7 +366,6 @@
         <nav aria-label="Legal">
           <a href="/privacy.html">Privacy Policy</a>
           <a href="/terms.html">Terms and Conditions</a>
-          <a href="/admin/" rel="nofollow">Admin</a>
         </nav>
       </div>
     </div>

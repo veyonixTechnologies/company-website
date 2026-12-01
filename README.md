@@ -19,6 +19,76 @@ The public website plus a password-protected admin panel. Visitors can view ever
 | All page text | Every heading and paragraph on every page, including the Privacy Policy and Terms. |
 | Account | Change the admin password. |
 
+## Visitor accounts
+
+Anyone can browse the website without an account. To **apply for an internship** or **book a service**, a visitor must sign in (or create a free account) at `/account.html`. The Contact form stays open to everyone.
+
+- **One internship application per person.** The same account, email address or phone number cannot apply twice. If you delete an application in the admin panel, that person can apply again.
+- **Bookings:** an identical request cannot be sent twice within 24 hours, and each account can have at most 5 requests waiting for a reply.
+- **Status tracking:** in **Messages**, set a status on each application (Received, Under review, Shortlisted, Selected, Not selected) or booking (Received, Contacted, In progress, Completed, Declined). The visitor sees it on their account page.
+- **Visitor accounts** (admin panel) lists every account. Use **Reset password** when someone forgets their password (share the temporary password privately), or delete an account.
+- Passwords are stored as secure scrypt hashes. Visitors stay signed in for 30 days; changing or resetting a password signs out their other devices. Sign-ins are limited to 10 attempts per account every 15 minutes. Limits per network are generous (20 sign-ups an hour, 60 sign-in attempts per 15 minutes) because students often apply together from one college Wi-Fi, which shares a single address. Application and booking limits apply per account, not per network.
+- Accounts are saved in `data/users.json` (file storage) or in Upstash Redis on Vercel.
+
+## Attached files (resumes and project documents)
+
+The internship form (up to 3 files) and the Book a Service form (up to 5 files) have a drag-and-drop box for documents: PDF, Word, PowerPoint, Excel, text, images or ZIP, up to 4 MB each.
+
+- Each file uploads with a progress bar as soon as it is chosen, so sending the form stays instant.
+- The server checks every file's contents (not only its name) before accepting it.
+- Files appear under the message in **Messages > Attached files**. Click a name to download it. Files are only available to the admin panel and are always downloaded, never opened in the browser.
+- Deleting a message deletes its files. Files uploaded but never sent with a form are removed after 24 hours.
+- On Vercel, files are stored in Upstash Redis (the free plan holds 256 MB, roughly a thousand resumes). Download and delete old applications from time to time, or upgrade the Upstash plan if you receive many files.
+
+## Email verification and password reset
+
+When an email service is set up, every new account must enter a 6-digit code sent to its email address before it can apply for an internship or book a service. Visitors can also reset a forgotten password themselves ("Forgot your password?" on the sign-in page). Codes expire after 15 minutes and allow 5 attempts; a new code can be requested once a minute.
+
+**Until an email service is set up, verification is off**: accounts work without it and the admin Dashboard shows a reminder. Accounts created before you turn it on will be asked to verify the next time they apply or book. In **Visitor accounts** you can also mark an email as verified by hand.
+
+### Option A: Gmail (quickest, free, about 500 emails a day)
+
+1. Sign in to the company Gmail account and turn on **2-Step Verification** (Google Account > Security).
+2. Open **Google Account > Security > App passwords**, create one named "Veyonix website" and copy the 16-character password.
+3. In Vercel > Settings > Environment Variables, add:
+   - `SMTP_HOST` = `smtp.gmail.com`
+   - `SMTP_USER` = the Gmail address
+   - `SMTP_PASS` = the 16-character App Password (without spaces)
+4. Redeploy. The Dashboard reminder disappears when it is working.
+
+### Option B: Resend (best once you use your own domain)
+
+Create an account at resend.com, verify `veyonixtechnologies.in` (it gives you DNS records to add), create an API key and set `RESEND_API_KEY` and `MAIL_FROM` (for example `Veyonix Technologies <no-reply@veyonixtechnologies.in>`). Emails from your own domain are less likely to land in spam.
+
+For a local test without sending real emails, run with `$env:MAIL_DEV="1"`: the codes are printed in the server window instead.
+
+## Google sign-in
+
+When set up, the sign-in page and the internship and booking pages show **Continue with Google**. The sign-in is handled by the server (no Google script loads on the website). Google confirms the email address, so these visitors skip the email code.
+
+- If a Google email matches an existing account, Google is linked to that account. (If that account had never verified its email, its password is removed, in case someone else created it with that address.)
+- Google accounts start without a phone number; the internship and booking forms ask for it and save it to the account.
+- Google accounts can add a password later under **My details** on the account page, or with "Forgot your password?".
+
+Until it is set up, the button stays hidden and the admin Dashboard shows a reminder.
+
+### Setting it up (about 10 minutes)
+
+1. Go to https://console.cloud.google.com, create a project (for example "Veyonix website").
+2. **APIs & Services > OAuth consent screen**: choose **External**, enter the app name "Veyonix Technologies", your support email, the logo if you like, and add `veyonixtechnologies.in` as an authorised domain. Add the scopes `openid`, `email` and `profile`. Publish the app (move it from Testing to In production) so anyone can sign in.
+3. **APIs & Services > Credentials > Create credentials > OAuth client ID**: type **Web application**. Under **Authorised redirect URIs** add exactly:
+   - `https://veyonixtechnologies.in/api/account/google/callback`
+   - `http://localhost:3000/api/account/google/callback` (optional, for testing on your computer)
+4. Copy the **Client ID** and **Client secret** into Vercel > Settings > Environment Variables as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then redeploy.
+
+If the site is also reachable at another address (for example `www.` or a `.vercel.app` address), either add that callback address in Google too, or set `GOOGLE_REDIRECT_URI` to `https://veyonixtechnologies.in` so everyone is sent back to the main address.
+
+## Speed
+
+- Each page draws instantly from the content saved in the visitor's browser on their last visit, then updates if anything changed.
+- `/api/site` is cached at the Vercel edge for 15 seconds (refreshed in the background), so admin changes appear on the website within about 15 seconds.
+- Large data (messages, accounts) is only loaded by the requests that need it, so saving a form never slows down page loads.
+
 ## Chat assistant
 
 Every page has a chat button in the bottom-right corner (VEYONIX AI ASSISTANT). It answers from:
@@ -47,7 +117,7 @@ AI answers are billed by Anthropic per use. If the AI service fails or the key i
 
 ## Pages
 
-Home, About Us, Projects, Services, Internship and Contact are in the main menu. Each project has its own page at `/project.html?p=<page address>`. Book a Service, Privacy Policy and Terms are linked from other pages. The old `/software.html` and `/hardware.html` addresses redirect to the Services page. `sitemap.xml` is generated by the server and lists every published project; set `SITE_URL` if your domain is not `https://veyonixtechnologies.in`.
+Home, About Us, Projects, Services, Internship and Contact are in the main menu, with **Sign in** (or the visitor's name) and **Book a Service** on the right. `/account.html` is the sign-in, sign-up and My account page. Each project has its own page at `/project.html?p=<page address>`. Book a Service, Privacy Policy and Terms are linked from other pages. The old `/software.html` and `/hardware.html` addresses redirect to the Services page. `sitemap.xml` is generated by the server and lists every published project; set `SITE_URL` if your domain is not `https://veyonixtechnologies.in`.
 
 ## Run it on your computer
 
@@ -121,6 +191,7 @@ Everything you add in the admin panel is saved in the `data` folder:
 
 - `data/content.json`: projects, team, services, page text and company details
 - `data/messages.json`: form messages
+- `data/users.json`: visitor accounts (passwords stored as secure hashes)
 - `data/uploads/`: uploaded images
 - `data/admin.json`: the admin account (the password is stored as a secure hash)
 
@@ -138,7 +209,9 @@ Back up the `data` folder regularly. Do not upload it to GitHub (it is already l
 - [ ] Update the "Last updated" date on both legal pages whenever you change them
 - [ ] Host it and connect your custom domain with HTTPS (see below)
 
-Favicon: the site uses `public/assets/img/logo.svg` as its browser tab icon. There is no "made with AI" tag anywhere in the site.
+Favicon: the site uses `public/favicon.ico` and `public/assets/img/favicon-32.png` as its browser tab icon. There is no "made with AI" tag anywhere in the site.
+
+The admin panel is at `/admin`. It is no longer linked from the public footer; bookmark it.
 
 ## Hosting and custom domain
 
