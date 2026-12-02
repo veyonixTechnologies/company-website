@@ -542,7 +542,7 @@ const smallJson = express.json({ limit: '50kb' });
 /* What visitors may see: unpublished projects and the chatbot's knowledge base stay private. */
 function publicContent() {
   const { chatKnowledge, chatbot, settings, ...rest } = content;
-  const { notifyEmail, notifyWebhookUrl, ...publicSettings } = settings || {};
+  const { notifyEmail, notifyWebhookUrl, notifyWhatsappRecipients, ...publicSettings } = settings || {};
   return {
     ...rest,
     settings: publicSettings,
@@ -752,7 +752,7 @@ app.post('/api/messages', smallJson, async (req, res, next) => {
     // Notify the admin via email and/or alert webhook (ntfy.sh, Discord, Slack, etc.).
     try {
       const alertResult = await notify.send(msg, content.settings, siteUrl);
-      if (alertResult.email !== 'off' || alertResult.webhook !== 'off') {
+      if (alertResult.email !== 'off' || alertResult.webhook !== 'off' || alertResult.whatsapp !== 'off') {
         const all = store.read('messages', []);
         const saved = all.find((m) => m.id === msg.id);
         if (saved) { saved.notified = alertResult; store.write('messages', all); }
@@ -1389,6 +1389,7 @@ app.put('/api/admin/settings', requireAdmin, smallJson, (req, res) => {
     heroImage: str(b.heroImage, 200),
     notifyEmail,
     notifyWebhookUrl: cleanUrl(b.notifyWebhookUrl, 'Alert webhook URL'),
+    notifyWhatsappRecipients: str(b.notifyWhatsappRecipients, 500),
   };
   for (const key of ['logo', 'heroImage']) {
     if (content.settings[key] && !UPLOAD_RE.test(content.settings[key])) throw new HttpError(400, 'Invalid uploaded image.');

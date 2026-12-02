@@ -83,6 +83,7 @@ module.exports = () => ({
     heroImage: '',
     notifyEmail: '',
     notifyWebhookUrl: '',
+    notifyWhatsappRecipients: '',
   },
 
   // Overrides for page text. Empty means each page shows the text written in its HTML.

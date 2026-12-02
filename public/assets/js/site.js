@@ -645,12 +645,6 @@
   };
 
   /* ---------- Admin portal shortcut ---------- */
-  document.addEventListener('keydown', (e) => {
-    if (e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a')) {
-      e.preventDefault();
-      location.href = '/admin/';
-    }
-  });
   let yearClicks = 0, yearTimer = null;
   $$('[data-year]').forEach((y) => y.addEventListener('click', () => {
     yearClicks += 1;

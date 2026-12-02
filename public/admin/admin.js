@@ -923,6 +923,7 @@
       ['linkedin', 'LinkedIn page', 'url'], ['github', 'GitHub', 'url'],
       ['notifyEmail', 'Alert email (internship & booking notifications)', 'email', 'Where new internship applications and project bookings are emailed (defaults to your company email). Requires SMTP or Resend configured on the server.'],
       ['notifyWebhookUrl', 'Instant alert webhook URL (ntfy.sh / Discord / Slack)', 'url', 'Optional. Paste an ntfy.sh topic URL (e.g. https://ntfy.sh/veyonix-alerts), Discord webhook, or Slack webhook to get instant alerts on every booking or internship application.'],
+      ['notifyWhatsappRecipients', 'CEO WhatsApp alert numbers (4 CEOs)', 'text', 'Comma-separated list for private WhatsApp alerts on internship/service submissions. For CallMeBot: 919597693310:APIKEY, ... For Meta Cloud API: 919597693310, ...'],
     ];
     const form = el('form', { className: 'panel', novalidate: true });
     const grid = el('div', { className: 'form-grid' });
@@ -930,7 +931,7 @@
     fields.forEach(([key, label, type, hint]) => {
       const input = el('input', { id: 's-' + key, type, value: site.settings[key] || '', placeholder: type === 'url' ? 'https://' : null });
       inputs[key] = input;
-      grid.appendChild(el('div', { className: 'f' + (key === 'address' || key === 'notifyWebhookUrl' ? ' full' : '') }, [
+      grid.appendChild(el('div', { className: 'f' + (key === 'address' || key === 'notifyWebhookUrl' || key === 'notifyWhatsappRecipients' ? ' full' : '') }, [
         el('label', { for: 's-' + key, text: label }), input, hint ? el('div', { className: 'hint', text: hint }) : null,
       ]));
     });
@@ -942,10 +943,10 @@
         try {
           const out = await api('POST', '/api/admin/notify/test', {});
           const r = out.result || {};
-          if (r.email === 'sent' || r.webhook === 'sent') {
-            toast(`Test alert sent (email: ${r.email}, webhook: ${r.webhook}).`);
+          if (r.email === 'sent' || r.webhook === 'sent' || r.whatsapp === 'sent') {
+            toast(`Test alert sent (email: ${r.email}, webhook: ${r.webhook}, whatsapp: ${r.whatsapp}).`);
           } else {
-            toast('No alert channel active yet. Configure SMTP/Resend env vars or save a webhook URL first.', true);
+            toast('No alert channel active yet. Configure SMTP/Resend, a webhook URL, or WhatsApp numbers first.', true);
           }
         } catch (err) { toast(err.message, true); }
       },
