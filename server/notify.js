@@ -8,6 +8,7 @@
  *   2. Instant push / webhook alerts (ntfy.sh, Discord, Slack, or custom JSON webhook)
  */
 const mailer = require('./mailer');
+const telegram = require('./telegram');
 
 const LABELS = {
   internship: 'Internship Application',
@@ -132,7 +133,7 @@ async function send(msg, settings, siteUrl) {
   const to = (process.env.NOTIFY_EMAIL || s.notifyEmail || s.email || '').trim();
   const webhook = (process.env.NOTIFY_WEBHOOK_URL || s.notifyWebhookUrl || '').trim();
   const waRecipients = (process.env.WHATSAPP_ALERT_RECIPIENTS || s.notifyWhatsappRecipients || '').trim();
-  const out = { email: 'off', webhook: 'off', whatsapp: 'off' };
+  const out = { email: 'off', webhook: 'off', whatsapp: 'off', telegram: 'off' };
 
   if (to && mailer.enabled()) {
     try {
@@ -156,6 +157,10 @@ async function send(msg, settings, siteUrl) {
 
   if (waRecipients && (msg.type === 'internship' || msg.type === 'booking')) {
     out.whatsapp = await sendWhatsApp(waRecipients, msg, siteUrl);
+  }
+
+  if (msg.type === 'internship' || msg.type === 'booking') {
+    out.telegram = await telegram.sendBookingNotification(msg);
   }
 
   return out;

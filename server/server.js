@@ -17,6 +17,7 @@ const { hashPassword, verifyPassword } = require('./password');
 const chatbot = require('./chatbot');
 const mailer = require('./mailer');
 const notify = require('./notify');
+const telegram = require('./telegram');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const PORT = Number(process.env.PORT) || 3000;
@@ -746,13 +747,14 @@ app.post('/api/messages', smallJson, async (req, res, next) => {
 
     messages.unshift(msg);
     store.write('messages', messages.slice(0, 2000));
+    await store.flush();
 
     const siteUrl = (process.env.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
 
-    // Notify the admin via email and/or alert webhook (ntfy.sh, Discord, Slack, etc.).
+    // Notify the admin via email, alert webhook, WhatsApp, and/or CEO Telegram group.
     try {
       const alertResult = await notify.send(msg, content.settings, siteUrl);
-      if (alertResult.email !== 'off' || alertResult.webhook !== 'off' || alertResult.whatsapp !== 'off') {
+      if (alertResult.email !== 'off' || alertResult.webhook !== 'off' || alertResult.whatsapp !== 'off' || alertResult.telegram !== 'off') {
         const all = store.read('messages', []);
         const saved = all.find((m) => m.id === msg.id);
         if (saved) { saved.notified = alertResult; store.write('messages', all); }
@@ -1406,6 +1408,7 @@ app.post('/api/admin/notify/test', requireAdmin, smallJson, async (req, res, nex
     const sample = {
       id: 'test',
       type: 'booking',
+      createdAt: new Date().toISOString(),
       name: 'Test Alert',
       email: content.settings.notifyEmail || content.settings.email || 'veyonixtechnologies@gmail.com',
       phone: '+91 9597693310',
@@ -1413,7 +1416,7 @@ app.post('/api/admin/notify/test', requireAdmin, smallJson, async (req, res, nex
       message: 'This is a test alert from your Veyonix Admin panel.',
     };
     const result = await notify.send(sample, content.settings, siteUrl);
-    res.json({ ok: true, result, mailMode: mailer.MODE });
+    res.json({ ok: true, result, mailMode: mailer.MODE, telegramConfigured: telegram.isConfigured() });
   } catch (err) { next(err); }
 });
 

@@ -943,10 +943,10 @@
         try {
           const out = await api('POST', '/api/admin/notify/test', {});
           const r = out.result || {};
-          if (r.email === 'sent' || r.webhook === 'sent' || r.whatsapp === 'sent') {
-            toast(`Test alert sent (email: ${r.email}, webhook: ${r.webhook}, whatsapp: ${r.whatsapp}).`);
+          if (r.email === 'sent' || r.webhook === 'sent' || r.whatsapp === 'sent' || r.telegram === 'sent') {
+            toast(`Test alert sent (email: ${r.email}, webhook: ${r.webhook}, whatsapp: ${r.whatsapp}, telegram: ${r.telegram}).`);
           } else {
-            toast('No alert channel active yet. Configure SMTP/Resend, a webhook URL, or WhatsApp numbers first.', true);
+            toast('No alert channel active yet. Configure SMTP/Resend, a webhook URL, WhatsApp numbers, or Telegram environment variables first.', true);
           }
         } catch (err) { toast(err.message, true); }
       },
