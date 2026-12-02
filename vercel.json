@@ -22,6 +22,16 @@
       "permanent": false
     },
     {
+      "source": "/account",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/account.html",
+      "destination": "/",
+      "permanent": false
+    },
+    {
       "source": "/software",
       "destination": "/services.html#software",
       "permanent": true

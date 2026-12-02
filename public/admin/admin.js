@@ -921,6 +921,8 @@
       ['instagram', 'Instagram', 'url'],
       ['address', 'Address', 'text'], ['hours', 'Working hours', 'text', 'For example: Monday to Saturday, 9:30 AM to 6:30 PM'],
       ['linkedin', 'LinkedIn page', 'url'], ['github', 'GitHub', 'url'],
+      ['notifyEmail', 'Alert email (internship & booking notifications)', 'email', 'Where new internship applications and project bookings are emailed (defaults to your company email). Requires SMTP or Resend configured on the server.'],
+      ['notifyWebhookUrl', 'Instant alert webhook URL (ntfy.sh / Discord / Slack)', 'url', 'Optional. Paste an ntfy.sh topic URL (e.g. https://ntfy.sh/veyonix-alerts), Discord webhook, or Slack webhook to get instant alerts on every booking or internship application.'],
     ];
     const form = el('form', { className: 'panel', novalidate: true });
     const grid = el('div', { className: 'form-grid' });
@@ -928,13 +930,27 @@
     fields.forEach(([key, label, type, hint]) => {
       const input = el('input', { id: 's-' + key, type, value: site.settings[key] || '', placeholder: type === 'url' ? 'https://' : null });
       inputs[key] = input;
-      grid.appendChild(el('div', { className: 'f' + (key === 'address' ? ' full' : '') }, [
+      grid.appendChild(el('div', { className: 'f' + (key === 'address' || key === 'notifyWebhookUrl' ? ' full' : '') }, [
         el('label', { for: 's-' + key, text: label }), input, hint ? el('div', { className: 'hint', text: hint }) : null,
       ]));
     });
     form.appendChild(grid);
     const save = el('button', { type: 'submit', className: 'btn btn-primary', text: 'Save' });
-    form.appendChild(el('div', { className: 'form-actions' }, [save]));
+    const testAlert = el('button', {
+      type: 'button', className: 'btn btn-secondary', text: 'Send test alert',
+      onclick: async () => {
+        try {
+          const out = await api('POST', '/api/admin/notify/test', {});
+          const r = out.result || {};
+          if (r.email === 'sent' || r.webhook === 'sent') {
+            toast(`Test alert sent (email: ${r.email}, webhook: ${r.webhook}).`);
+          } else {
+            toast('No alert channel active yet. Configure SMTP/Resend env vars or save a webhook URL first.', true);
+          }
+        } catch (err) { toast(err.message, true); }
+      },
+    });
+    form.appendChild(el('div', { className: 'form-actions' }, [save, testAlert]));
     form.addEventListener('input', () => { dirty = true; });
     form.addEventListener('submit', (e) => {
       e.preventDefault();

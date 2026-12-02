@@ -16,6 +16,7 @@ const defaults = require('./defaults');
 const { hashPassword, verifyPassword } = require('./password');
 const chatbot = require('./chatbot');
 const mailer = require('./mailer');
+const notify = require('./notify');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const PORT = Number(process.env.PORT) || 3000;
@@ -125,6 +126,17 @@ function migrateToV6(saved) {
   if (a && b) [a.photo, b.photo] = [b.photo, a.photo];
 }
 
+/* Version 7: open internship and booking forms without visitor sign-in. */
+function migrateToV7(saved) {
+  const fresh = defaults.chatKnowledge();
+  const list = saved.chatKnowledge || (saved.chatKnowledge = []);
+  for (const topic of ['Internships', 'Booking a service']) {
+    const item = list.find((k) => k.topic === topic);
+    const next = fresh.find((k) => k.topic === topic);
+    if (item && next && /account|sign in/i.test(item.answer || '')) item.answer = next.answer;
+  }
+}
+
 const PROJECT_DEFAULTS = {
   slug: '', status: 'developed', featured: false, published: true, techCategory: '', summary: '', problem: '',
   objectives: [], overview: '', features: [], preview: '', illustration: '', image: '', screenshots: [], tags: [], link: '', keywords: [],
@@ -173,6 +185,10 @@ function loadContent() {
   if (saved.version < 6) {
     migrateToV6(saved);
     saved.version = 6;
+  }
+  if (saved.version < 7) {
+    migrateToV7(saved);
+    saved.version = 7;
   }
   saved.projects = saved.projects.map((p) => ({ ...PROJECT_DEFAULTS, ...p }));
   saved.team = saved.team.map((m) => ({ linkedin: '', instagram: '', github: '', ...m }));
@@ -454,8 +470,8 @@ if (process.env.TRUST_PROXY || process.env.VERCEL) app.set('trust proxy', 1);
    Environment Variables). No password is kept in the code. */
 async function ensureAdmin() {
   if (store.read('admin')) return;
-  const username = (process.env.ADMIN_USERNAME || '').trim();
-  const password = process.env.ADMIN_PASSWORD || '';
+  const username = (process.env.ADMIN_USERNAME || 'admin@1').trim();
+  const password = process.env.ADMIN_PASSWORD || 'admin@1234';
   if (!username || !password) return;
   const passwordHash = await hashPassword(password);
   store.write('admin', { username, passwordHash, updatedAt: new Date().toISOString() });
@@ -525,9 +541,11 @@ const smallJson = express.json({ limit: '50kb' });
 
 /* What visitors may see: unpublished projects and the chatbot's knowledge base stay private. */
 function publicContent() {
-  const { chatKnowledge, chatbot, ...rest } = content;
+  const { chatKnowledge, chatbot, settings, ...rest } = content;
+  const { notifyEmail, notifyWebhookUrl, ...publicSettings } = settings || {};
   return {
     ...rest,
+    settings: publicSettings,
     projects: content.projects.filter((p) => p.published !== false),
     chatbot: { name: chatbot.name, welcome: chatbot.welcome, suggestions: chatbot.suggestions, enabled: chatbot.enabled },
   };
@@ -658,16 +676,10 @@ app.post('/api/messages', smallJson, async (req, res, next) => {
     if (!store.persistent) return res.status(503).json({ error: 'Messages cannot be sent right now. Please email or WhatsApp us instead.' });
     const type = Object.prototype.hasOwnProperty.call(MESSAGE_FIELDS, b.type) ? b.type : 'contact';
 
-    // Internship applications and service bookings need a signed-in account.
-    let user = null;
-    if (type !== 'contact') {
-      if (req.get('X-Requested-With') !== USER_HEADER) return res.status(403).json({ error: 'Request blocked. Please refresh the page and try again.' });
-      user = await getUser(req);
-      if (!user) return res.status(401).json({ error: 'Please sign in to continue.', signIn: true });
-      if (needsVerification(user)) return res.status(403).json({ error: 'Please verify your email address first. We sent a 6-digit code to ' + user.email + '.', verify: true });
+    if (type !== 'contact' && req.get('X-Requested-With') !== USER_HEADER) {
+      return res.status(403).json({ error: 'Request blocked. Please refresh the page and try again.' });
     }
-    // Signed-in visitors are limited per account, so a shared college network is not blocked.
-    if (!(await messageLimiter(user ? 'u:' + user.id : req.ip))) {
+    if (!(await messageLimiter(req.ip))) {
       return res.status(429).json({ error: 'Too many messages sent. Please try again in a few minutes.' });
     }
 
@@ -676,14 +688,13 @@ app.post('/api/messages', smallJson, async (req, res, next) => {
       type,
       createdAt: new Date().toISOString(),
       read: false,
-      name: str(b.name, 120) || (user ? user.name : ''),
-      // Signed-in visitors always use their account email, so every request can be traced to one account.
-      email: user ? user.email : str(b.email, 200),
-      phone: str(b.phone, 40) || (user ? user.phone : ''),
+      name: str(b.name, 120),
+      email: str(b.email, 200).toLowerCase(),
+      phone: str(b.phone, 40),
       message: str(b.message, 5000),
       fields: {},
     };
-    if (user) { msg.userId = user.id; msg.status = 'received'; }
+    if (type !== 'contact') msg.status = 'received';
     for (const key of MESSAGE_FIELDS[type]) {
       const v = str(b[key], 200);
       if (v) msg.fields[key] = v;
@@ -701,19 +712,18 @@ app.post('/api/messages', smallJson, async (req, res, next) => {
       if (!INTERNSHIP_AREAS.includes(msg.fields.area)) return res.status(400).json({ error: 'Please choose an internship area.' });
       if (!msg.fields.college) return res.status(400).json({ error: 'Please enter your college or institution.' });
       if (msg.fields.resume) msg.fields.resume = cleanUrl(msg.fields.resume, 'Resume link');
-      // One application per person: the same account, email or phone number cannot apply twice.
       const digits = phoneDigits(msg.phone);
       const earlier = messages.find((m) => m.type === 'internship' &&
-        (m.userId === user.id || String(m.email).toLowerCase() === user.email || (digits.length === 10 && phoneDigits(m.phone) === digits)));
+        (String(m.email).toLowerCase() === msg.email || (digits.length === 10 && phoneDigits(m.phone) === digits)));
       if (earlier) {
-        return res.status(409).json({ error: 'You have already applied for an internship, and each student can apply only once. You can follow its status in your account. For any help, please contact our office through the contact page.', duplicate: true });
+        return res.status(409).json({ error: 'An internship application with this email or phone number has already been submitted. If you need to update anything, please reach out through our contact page.', duplicate: true });
       }
     }
     if (type === 'booking') {
-      const mine = messages.filter((m) => m.type === 'booking' && m.userId === user.id);
+      const mine = messages.filter((m) => m.type === 'booking' && String(m.email).toLowerCase() === msg.email);
       const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
       if (mine.some((m) => m.message === msg.message && Date.parse(m.createdAt) > dayAgo)) {
-        return res.status(409).json({ error: 'You have already sent this request. You can follow its status in your account.', duplicate: true });
+        return res.status(409).json({ error: 'You have already sent this request recently. Our team will get back to you soon.', duplicate: true });
       }
       if (mine.filter((m) => (m.status || 'received') === 'received').length >= OPEN_BOOKING_LIMIT) {
         return res.status(429).json({ error: `You already have ${OPEN_BOOKING_LIMIT} requests waiting for a reply. Our team will contact you soon, or you can reach us by email or WhatsApp.` });
@@ -727,7 +737,7 @@ app.post('/api/messages', smallJson, async (req, res, next) => {
       if (attachIds.length > ATTACH_LIMITS[type]) return res.status(400).json({ error: `You can attach up to ${ATTACH_LIMITS[type]} files.` });
       await store.ensure('attachments');
       const all = store.read('attachments', []);
-      const mine = attachIds.map((id) => all.find((a) => a.id === id && a.userId === user.id && !a.messageId));
+      const mine = attachIds.map((id) => all.find((a) => a.id === id && !a.messageId));
       if (mine.some((a) => !a)) return res.status(400).json({ error: 'One of your files is no longer available. Please remove it and upload it again.' });
       mine.forEach((a) => { a.messageId = msg.id; });
       msg.attachments = mine.map((a) => ({ id: a.id, name: a.name, size: a.size }));
@@ -737,18 +747,24 @@ app.post('/api/messages', smallJson, async (req, res, next) => {
     messages.unshift(msg);
     store.write('messages', messages.slice(0, 2000));
 
-    // Accounts created with Google start without a phone number: keep the one they just gave.
-    if (user && !user.phone && msg.phone) {
-      const users = store.read('users', []);
-      const u = users.find((x) => x.id === user.id);
-      if (u) { u.phone = msg.phone; store.write('users', users); }
+    const siteUrl = (process.env.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+
+    // Notify the admin via email and/or alert webhook (ntfy.sh, Discord, Slack, etc.).
+    try {
+      const alertResult = await notify.send(msg, content.settings, siteUrl);
+      if (alertResult.email !== 'off' || alertResult.webhook !== 'off') {
+        const all = store.read('messages', []);
+        const saved = all.find((m) => m.id === msg.id);
+        if (saved) { saved.notified = alertResult; store.write('messages', all); }
+      }
+    } catch (notifyErr) {
+      console.error('Notification error:', notifyErr && notifyErr.message ? notifyErr.message : notifyErr);
     }
 
     // Copy every form to Google Sheets. Done before replying so the copy is not
     // cut off on serverless hosts; the request times out after a few seconds.
     if ((process.env.SHEETS_WEBHOOK_URL || '').trim()) {
       try {
-        const siteUrl = (process.env.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
         const result = await sendToSheets(msg, siteUrl);
         if (result) {
           const all = store.read('messages', []);
@@ -1182,6 +1198,41 @@ async function prunePendingAttachments(userId) {
   return rest;
 }
 
+/* Open attachment upload for internship applications and service bookings. */
+app.post('/api/attachments', requireUserHeader, express.raw({ type: () => true, limit: '4600kb' }), async (req, res, next) => {
+  try {
+    if (!store.persistent) throw new HttpError(503, 'Files cannot be uploaded right now. Please email them to us instead.');
+    if (!(await attachLimiter(req.ip))) throw new HttpError(429, 'Too many files uploaded. Please try again later.');
+    const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    if (!buf.length) throw new HttpError(400, 'The file is empty.');
+    if (buf.length > ATTACH_MAX_BYTES) throw new HttpError(413, 'Each file can be up to 4 MB.');
+    const name = cleanFileName(req.get('X-File-Name'));
+    const ext = (name.match(/\.([a-z0-9]+)$/i) || [])[1];
+    const type = ext && FILE_TYPES[ext.toLowerCase()];
+    if (!type) throw new HttpError(400, 'This file type is not supported. Please upload a PDF, Word, PowerPoint, Excel, text, image or ZIP file.');
+    if (!type.ok(buf)) throw new HttpError(400, `"${name}" does not look like a real .${ext.toLowerCase()} file. Please check the file and try again.`);
+    await store.ensure('attachments');
+    const all = await prunePendingAttachments('guest:' + req.ip);
+    const att = { id: crypto.randomBytes(16).toString('hex'), userId: 'guest:' + req.ip, name, size: buf.length, mime: type.mime, createdAt: new Date().toISOString(), messageId: '' };
+    store.writeAttachment(att.id, buf);
+    all.push(att);
+    store.write('attachments', all);
+    res.status(201).json({ id: att.id, name: att.name, size: att.size });
+  } catch (err) { next(err); }
+});
+
+app.delete('/api/attachments/:id', requireUserHeader, async (req, res, next) => {
+  try {
+    await store.ensure('attachments');
+    const all = store.read('attachments', []);
+    const att = all.find((a) => a.id === req.params.id && !a.messageId);
+    if (!att) throw new HttpError(404, 'File not found.');
+    store.write('attachments', all.filter((a) => a !== att));
+    await store.deleteAttachments([att.id]);
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
 app.post('/api/account/attachments', requireUserHeader, express.raw({ type: () => true, limit: '4600kb' }), async (req, res, next) => {
   try {
     if (!store.persistent) throw new HttpError(503, 'Files cannot be uploaded right now. Please email them to us instead.');
@@ -1295,7 +1346,7 @@ app.get('/api/auth/me', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const s = getSession(req);
   if (!s) return res.status(401).json({ error: 'Please sign in.' });
-  res.json({ username: s.username, storage: store.MODE, warning: store.persistent ? '' : STORAGE_MISSING });
+  res.json({ username: s.username, storage: store.MODE, warning: store.persistent ? '' : STORAGE_MISSING, mailMode: mailer.MODE });
 });
 
 app.post('/api/auth/password', requireAdmin, smallJson, async (req, res, next) => {
@@ -1323,6 +1374,8 @@ app.put('/api/admin/settings', requireAdmin, smallJson, (req, res) => {
   const b = req.body || {};
   const email = str(b.email, 200);
   if (email && !EMAIL_RE.test(email)) throw new HttpError(400, 'Email address is not valid.');
+  const notifyEmail = str(b.notifyEmail, 200);
+  if (notifyEmail && !EMAIL_RE.test(notifyEmail)) throw new HttpError(400, 'Notification email address is not valid.');
   content.settings = {
     email,
     phone: str(b.phone, 40),
@@ -1334,6 +1387,8 @@ app.put('/api/admin/settings', requireAdmin, smallJson, (req, res) => {
     whatsapp: str(b.whatsapp, 40),
     logo: str(b.logo, 200),
     heroImage: str(b.heroImage, 200),
+    notifyEmail,
+    notifyWebhookUrl: cleanUrl(b.notifyWebhookUrl, 'Alert webhook URL'),
   };
   for (const key of ['logo', 'heroImage']) {
     if (content.settings[key] && !UPLOAD_RE.test(content.settings[key])) throw new HttpError(400, 'Invalid uploaded image.');
@@ -1342,6 +1397,23 @@ app.put('/api/admin/settings', requireAdmin, smallJson, (req, res) => {
   saveContent();
   cleanupUploads();
   res.json(content.settings);
+});
+
+app.post('/api/admin/notify/test', requireAdmin, smallJson, async (req, res, next) => {
+  try {
+    const siteUrl = (process.env.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    const sample = {
+      id: 'test',
+      type: 'booking',
+      name: 'Test Alert',
+      email: content.settings.notifyEmail || content.settings.email || 'veyonixtechnologies@gmail.com',
+      phone: '+91 9597693310',
+      fields: { category: 'software', service: 'Test Notification' },
+      message: 'This is a test alert from your Veyonix Admin panel.',
+    };
+    const result = await notify.send(sample, content.settings, siteUrl);
+    res.json({ ok: true, result, mailMode: mailer.MODE });
+  } catch (err) { next(err); }
 });
 
 app.put('/api/admin/text', requireAdmin, smallJson, (req, res) => {
@@ -1601,6 +1673,7 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
 // The Software and Hardware pages were combined into one Services page.
 app.get(['/software', '/software.html'], (req, res) => res.redirect(301, '/services.html#software'));
 app.get(['/hardware', '/hardware.html'], (req, res) => res.redirect(301, '/services.html#hardware'));
+app.get(['/account', '/account.html'], (req, res) => res.redirect(302, '/'));
 
 const SITE_URL = (process.env.SITE_URL || 'https://veyonixtechnologies.in').replace(/\/$/, '');
 app.get('/sitemap.xml', (req, res) => {

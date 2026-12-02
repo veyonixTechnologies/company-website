@@ -644,375 +644,20 @@
     return out;
   };
 
-  /* ---------- Visitor accounts ---------- */
-
-  /* The last known account state is kept in this browser so the header and forms
-     appear instantly; it is checked with the server on every page. */
-  const account = {
-    me: keep.get('vx-me'),
-    google: keep.get('vx-google') === true, // is "Continue with Google" switched on?
-    set(me) {
-      if (me && typeof me.google === 'boolean' && me.google !== this.google) {
-        this.google = me.google;
-        keep.set('vx-google', me.google);
-      }
-      this.me = me && me.user ? me : null;
-      if (this.me) keep.set('vx-me', this.me); else keep.del('vx-me');
-      drawAccount();
-    },
-  };
-  const firstName = (n) => String(n || '').trim().split(/\s+/)[0] || 'Account';
-  const nextTarget = () => location.pathname + location.search + (location.hash || '');
-  const STATUS_TONE = { received: 'neutral', reviewing: 'info', contacted: 'info', 'in-progress': 'info', shortlisted: 'good', selected: 'good', completed: 'good', rejected: 'bad', declined: 'bad' };
-
-  function submissionRow(s) {
-    const date = new Date(s.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-    return el('li', { className: 'sub-row' }, [
-      el('div', null, [el('strong', { text: s.title }), el('span', {
-        text: 'Submitted ' + date + (s.files && s.files.length ? ' · ' + s.files.length + ' file' + (s.files.length > 1 ? 's' : '') + ' attached' : ''),
-        title: (s.files || []).join(', ') || null,
-      })]),
-      el('span', { className: 'pill ' + (STATUS_TONE[s.status] || 'neutral'), text: s.statusLabel }),
-    ]);
-  }
-
-  async function signOut() {
-    try { await fetch('/api/account/logout', { method: 'POST', headers: API_HEADERS, credentials: 'same-origin' }); } catch (_) { /* signed out locally anyway */ }
-    account.set(null);
-    if (current === 'account') location.replace('/account.html');
-  }
-
-  /* Header link, gated forms and the account page all follow the account state. */
-  function drawAccount() {
-    const me = account.me;
-    $$('[data-account-link]').forEach((a) => {
-      a.textContent = me ? firstName(me.user.name) : 'Sign in';
-      a.classList.toggle('is-signed-in', !!me);
-      a.setAttribute('aria-label', me ? 'My account (' + me.user.name + ')' : 'Sign in or create an account');
-      if (!me && current !== 'account') a.href = '/account.html?next=' + encodeURIComponent(nextTarget());
-      else a.href = '/account.html';
-    });
-
-    // "Continue with Google" buttons return to the right place after signing in.
-    $$('[data-google]').forEach((box) => { box.hidden = !account.google; });
-    $$('[data-google-btn]').forEach((a) => {
-      let next = safeNext();
-      const holder = a.closest('[id]');
-      if (current !== 'account') next = location.pathname + (holder ? '#' + holder.id : '');
-      a.href = '/api/account/google/start' + (next ? '?next=' + encodeURIComponent(next) : '');
-    });
-
-    // Internship and booking forms need an account.
-    $$('form[data-auth="required"]').forEach((form) => {
-      const type = form.getAttribute('data-form');
-      const gate = $('[data-auth-gate="' + type + '"]');
-      const bar = $('[data-auth-bar="' + type + '"]');
-      const done = $('[data-already="' + type + '"]');
-      const success = form.getAttribute('data-success-panel') ? $(form.getAttribute('data-success-panel')) : null;
-      if (success && !success.hidden) return; // just submitted: keep the confirmation on screen
-      $$('[data-auth-next]', gate || document.createElement('div')).forEach((a) => {
-        a.href = '/account.html?mode=' + a.getAttribute('data-auth-next') + '&next=' + encodeURIComponent(location.pathname + '#' + (form.closest('[id]') ? form.closest('[id]').id : ''));
-      });
-      const earlier = me && type === 'internship' ? me.submissions.find((s) => s.type === 'internship') : null;
-      const unverified = !!(me && me.verifyRequired && !earlier);
-      const verifyGate = $('[data-verify-gate="' + type + '"]');
-      if (verifyGate) {
-        verifyGate.hidden = !unverified;
-        if (me) $$('[data-verify-email]', verifyGate).forEach((n) => { n.textContent = me.user.email; });
-        const back = location.pathname + '#' + (form.closest('[id]') ? form.closest('[id]').id : '');
-        $$('[data-verify-link]', verifyGate).forEach((a) => { a.href = '/account.html?next=' + encodeURIComponent(back); });
-      }
-      if (gate) gate.hidden = !!me;
-      if (done) {
-        done.hidden = !earlier;
-        if (earlier) {
-          const list = $('[data-already-list]', done);
-          list.textContent = '';
-          list.appendChild(submissionRow(earlier));
-        }
-      }
-      form.hidden = !me || !!earlier || unverified;
-      if (bar) {
-        bar.hidden = !me || !!earlier || unverified;
-        if (me) { $('[data-bar-name]', bar).textContent = me.user.name; $('[data-bar-email]', bar).textContent = me.user.email; }
-      }
-      if (me) {
-        // Fill in the account details; the email always comes from the account.
-        const fill = (name, value, lock) => {
-          const input = $('[name="' + name + '"]', form);
-          if (!input) return;
-          if (lock) { input.value = value || ''; input.readOnly = true; }
-          else if (!input.value) input.value = value || '';
-        };
-        fill('name', me.user.name);
-        fill('email', me.user.email, true);
-        fill('phone', me.user.phone);
-      }
-    });
-
-    drawAccountPage();
-  }
-
-  /* Account page: sign in / create account, or the signed-in dashboard. */
-  function drawAccountPage() {
-    const page = $('[data-account-page]');
-    if (!page) return;
-    const me = account.me;
-    $('[data-auth-loading]', page).hidden = true;
-    $('[data-signed-out]', page).hidden = !!me;
-    $('[data-signed-in]', page).hidden = !me;
-    $('[data-account-title]').textContent = me ? 'Hello, ' + firstName(me.user.name) : 'Sign in to Veyonix';
-    $('[data-account-intro]').textContent = me
-      ? 'Follow the status of your internship application and service requests, and manage your details.'
-      : 'Sign in or create a free account to apply for an internship or book a service, and follow the status of your requests.';
-    if (!me) return;
-    const verify = $('[data-verify-form]', page);
-    if (verify) {
-      verify.hidden = !me.verifyRequired;
-      $('[data-verify-email]', verify).textContent = me.user.email;
+  /* ---------- Admin portal shortcut ---------- */
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a')) {
+      e.preventDefault();
+      location.href = '/admin/';
     }
-    const emailState = $('[data-email-state]', page);
-    if (emailState) {
-      emailState.textContent = me.user.emailVerified
-        ? 'Verified. Your email identifies your account and cannot be changed.'
-        : 'Your email identifies your account and cannot be changed.';
-    }
-    const list = $('[data-submissions]', page);
-    list.textContent = '';
-    if (!me.submissions.length) {
-      list.appendChild(el('li', { className: 'sub-empty', text: 'You have not applied for an internship or booked a service yet.' }));
-    } else {
-      me.submissions.forEach((s) => list.appendChild(submissionRow(s)));
-    }
-    const applied = me.submissions.some((s) => s.type === 'internship');
-    const applyBtn = $('[data-apply-btn]', page);
-    if (applyBtn) applyBtn.hidden = applied;
-    const profile = $('[data-profile-form]', page);
-    if (profile && !profile.contains(document.activeElement)) {
-      profile.elements.name.value = me.user.name;
-      profile.elements.phone.value = me.user.phone || '';
-      profile.elements.email.value = me.user.email;
-    }
-    // Accounts made with Google have no password until they set one.
-    const pwForm = $('[data-password-form]', page);
-    if (pwForm) {
-      const hasPw = me.user.hasPassword !== false;
-      $('[data-password-title]', pwForm).textContent = hasPw ? 'Change password' : 'Set a password';
-      $('[data-password-note]', pwForm).hidden = hasPw;
-      const cur = $('[data-current-field]', pwForm);
-      cur.hidden = !hasPw;
-      $('input', cur).required = hasPw;
-    }
-    if (emailState && me.user.google) emailState.textContent = 'Verified with Google. Your email identifies your account and cannot be changed.';
-    const since = $('[data-member-since]', page);
-    if (since) since.textContent = 'Member since ' + new Date(me.user.createdAt).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
-  }
-
-  /* Only same-site paths are accepted as a place to return to after signing in. */
-  function safeNext() {
-    const n = new URLSearchParams(location.search).get('next') || '';
-    return /^\/(?!\/)[A-Za-z0-9._~\/?#=&%-]*$/.test(n) && !n.startsWith('/account.html') ? n : '';
-  }
-
-  function initAccountPage() {
-    const page = $('[data-account-page]');
-    if (!page) return;
-    const tabs = $$('[data-tab]', page);
-    const showTab = (name) => {
-      tabs.forEach((t) => {
-        const on = t.getAttribute('data-tab') === name;
-        t.setAttribute('aria-selected', String(on));
-        t.tabIndex = on ? 0 : -1;
-      });
-      $$('[data-auth-form]', page).forEach((f) => { f.hidden = f.getAttribute('data-auth-form') !== name; });
-      page.setAttribute('data-mode', name);
-    };
-    tabs.forEach((t) => t.addEventListener('click', () => showTab(t.getAttribute('data-tab'))));
-    $$('[data-switch-tab]', page).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); showTab(a.getAttribute('data-switch-tab')); }));
-    showTab(new URLSearchParams(location.search).get('mode') === 'signup' ? 'signup' : 'login');
-
-    // Messages for a Google sign-in that did not complete (?error=...).
-    const GOOGLE_ERRORS = {
-      google_off: 'Google sign-in is not available yet. Please use your email instead.',
-      google_denied: 'Google sign-in was cancelled. You can try again or use your email.',
-      google_state: 'Your Google sign-in took too long or was interrupted. Please try again.',
-      google_email: 'Your Google account has no verified email address. Please use your email instead.',
-      google_failed: 'We could not sign you in with Google. Please try again or use your email.',
-    };
-    const gErr = new URLSearchParams(location.search).get('error');
-    if (gErr && GOOGLE_ERRORS[gErr]) {
-      setStatus($('[data-auth-form="login"]', page), GOOGLE_ERRORS[gErr], 'err');
-      const keepNext = safeNext();
-      history.replaceState(null, '', location.pathname + (keepNext ? '?next=' + encodeURIComponent(keepNext) : ''));
-    }
-
-    /* After signing in: go back to the page the visitor came from, unless the
-       email still needs verifying (the code box is on this page). */
-    const after = (data) => {
-      account.set(data);
-      const next = safeNext();
-      if (next && !data.verifyRequired) { location.assign(next); return; }
-      window.scrollTo(0, 0);
-      const verify = $('[data-verify-form]', page);
-      if (data.verifyRequired && verify) {
-        if (data.mailError) setStatus(verify, data.mailError, 'err');
-        const code = $('[name="code"]', verify);
-        if (code) code.focus({ preventScroll: true });
-      }
-    };
-
-    // Forgotten password: step 1 emails a code, step 2 sets the new password.
-    const forgot = $('[data-auth-form="forgot"]', page);
-    const forgotStep = $('[data-forgot-step]', page);
-    const forgotBtn = $('[data-forgot-btn]', page);
-    const setForgotStep = (two) => {
-      forgotStep.hidden = !two;
-      $$('input', forgotStep).forEach((i) => { i.required = two; });
-      forgotBtn.textContent = two ? 'Set new password' : 'Email me a code';
-      $('[data-forgot-intro]', page).textContent = two
-        ? 'If an account exists for this email, we have sent a 6-digit code to it. Enter the code and choose a new password.'
-        : 'Enter the email address of your account. We will email you a 6-digit code.';
-    };
-    if (forgot) {
-      setForgotStep(false);
-      addLoader(forgot);
-      forgot.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const v = formValues(forgot);
-        const two = !forgotStep.hidden;
-        if (two && v.password !== v.confirm) {
-          $('[name="confirm"]', forgot).closest('.field').classList.add('invalid');
-          return;
-        }
-        try {
-          if (!two) {
-            const data = await submitForm(forgot, '/api/account/forgot', { email: v.email });
-            if (!data) return;
-            setForgotStep(true);
-            setStatus(forgot, 'Check your email for the code. It expires in 15 minutes.', 'ok');
-            $('[name="code"]', forgot).focus();
-          } else {
-            const data = await submitForm(forgot, '/api/account/reset', { email: v.email, code: v.code, password: v.password });
-            if (!data) return;
-            forgot.reset();
-            setForgotStep(false);
-            after(data);
-          }
-        } catch (err) { setStatus(forgot, err.message, 'err'); }
-      });
-    }
-
-    // Email verification code.
-    const verifyForm = $('[data-verify-form]', page);
-    if (verifyForm) {
-      addLoader(verifyForm);
-      verifyForm.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        try {
-          const data = await submitForm(verifyForm, '/api/account/verify', { code: formValues(verifyForm).code });
-          if (!data) return;
-          verifyForm.reset();
-          account.set(data);
-          const next = safeNext();
-          if (next) { location.assign(next); return; }
-          const panel = $('.panel-card', page);
-          setStatus(verifyForm, '');
-          if (panel) panel.scrollIntoView({ block: 'nearest' });
-        } catch (err) { setStatus(verifyForm, err.message, 'err'); }
-      });
-      const resend = $('[data-resend]', verifyForm);
-      resend.addEventListener('click', async () => {
-        resend.disabled = true;
-        try {
-          const res = await fetch('/api/account/verify/resend', { method: 'POST', headers: API_HEADERS, credentials: 'same-origin' });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) throw new Error(data.error || 'We could not send a new code.');
-          setStatus(verifyForm, 'A new code is on its way to ' + data.user.email + '.', 'ok');
-        } catch (err) {
-          setStatus(verifyForm, err.message === 'Failed to fetch' ? 'Could not connect. Please try again.' : err.message, 'err');
-        } finally {
-          setTimeout(() => { resend.disabled = false; }, 30000);
-        }
-      });
-    }
-
-    $$('[data-auth-form]', page).forEach((form) => {
-      const mode = form.getAttribute('data-auth-form');
-      if (mode === 'forgot') return;
-      addLoader(form);
-      form.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const v = formValues(form);
-        if (mode === 'signup' && v.password !== v.confirm) {
-          const f = $('[name="confirm"]', form).closest('.field');
-          f.classList.add('invalid');
-          $('[name="confirm"]', form).focus();
-          return;
-        }
-        try {
-          const data = await submitForm(form, '/api/account/' + mode, v);
-          if (!data) return;
-          form.reset();
-          after(data);
-        } catch (err) {
-          setStatus(form, err.message, 'err');
-          if (err.status === 409 && mode === 'signup') {
-            const email = v.email;
-            showTab('login');
-            $('[data-auth-form="login"] [name="email"]', page).value = email;
-            setStatus($('[data-auth-form="login"]', page), err.message, 'err');
-          }
-        }
-      });
-    });
-
-    const profile = $('[data-profile-form]', page);
-    if (profile) {
-      addLoader(profile);
-      profile.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        try {
-          const res = await fetch('/api/account/profile', { method: 'PUT', headers: API_HEADERS, credentials: 'same-origin', body: JSON.stringify(formValues(profile)) });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) throw new Error(data.error || 'Your details could not be saved.');
-          account.set(data);
-          setStatus(profile, 'Your details have been saved.', 'ok');
-        } catch (err) { setStatus(profile, err.message === 'Failed to fetch' ? 'Could not connect. Please try again.' : err.message, 'err'); }
-      });
-    }
-
-    const pw = $('[data-password-form]', page);
-    if (pw) {
-      addLoader(pw);
-      pw.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const v = formValues(pw);
-        if (v.next !== v.confirm) {
-          $('[name="confirm"]', pw).closest('.field').classList.add('invalid');
-          return;
-        }
-        try {
-          const data = await submitForm(pw, '/api/account/password', { current: v.current, next: v.next });
-          if (!data) return;
-          pw.reset();
-          setStatus(pw, 'Password changed. You have been signed out on your other devices.', 'ok');
-        } catch (err) { setStatus(pw, err.message, 'err'); }
-      });
-    }
-
-    $$('[data-sign-out]').forEach((b) => b.addEventListener('click', signOut));
-  }
-
-  initAccountPage();
-  drawAccount();
-
-  // Check the account with the server (the saved state above is only a fast first guess).
-  fetch('/api/account/me', { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
-    .then((r) => (r.ok ? r.json() : Promise.reject(new Error('status ' + r.status))))
-    .then((me) => account.set(me))
-    .catch(() => {
-      if (!account.me) drawAccount();
-    });
+  });
+  let yearClicks = 0, yearTimer = null;
+  $$('[data-year]').forEach((y) => y.addEventListener('click', () => {
+    yearClicks += 1;
+    clearTimeout(yearTimer);
+    if (yearClicks >= 3) { location.href = '/admin/'; return; }
+    yearTimer = setTimeout(() => { yearClicks = 0; }, 700);
+  }));
 
   /* ---------- "What can we build for you?" quick picks on Book a Service ---------- */
   $$('[data-pick-category]').forEach((card) => card.addEventListener('click', () => {
@@ -1050,7 +695,7 @@
 
     function remove(item) {
       if (item.xhr) item.xhr.abort();
-      if (item.id) fetch('/api/account/attachments/' + item.id, { method: 'DELETE', headers: API_HEADERS, credentials: 'same-origin' }).catch(() => {});
+      if (item.id) fetch('/api/attachments/' + item.id, { method: 'DELETE', headers: API_HEADERS, credentials: 'same-origin' }).catch(() => {});
       items = items.filter((x) => x !== item);
       item.li.remove();
       refresh();
@@ -1082,7 +727,7 @@
 
       const xhr = new XMLHttpRequest();
       item.xhr = xhr;
-      xhr.open('POST', '/api/account/attachments');
+      xhr.open('POST', '/api/attachments');
       xhr.setRequestHeader('X-Requested-With', 'veyonix');
       xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name));
       xhr.setRequestHeader('Content-Type', 'application/octet-stream');
@@ -1169,29 +814,12 @@
         form.reset();
         if (panel) {
           form.hidden = true;
-          const bar = $('[data-auth-bar="' + payload.type + '"]');
-          if (bar) bar.hidden = true;
           panel.hidden = false;
           panel.focus();
         } else {
           setStatus(form, form.getAttribute('data-success') || 'Thank you. Your message has been sent.', 'ok');
         }
-        if (form.getAttribute('data-auth') === 'required') {
-          // Refresh the account so its list of requests includes this one.
-          fetch('/api/account/me', { credentials: 'same-origin' }).then((r) => r.json()).then((me) => {
-            account.me = me && me.user ? me : null;
-            if (account.me) keep.set('vx-me', account.me);
-            drawAccount();
-          }).catch(() => {});
-        }
       } catch (err) {
-        if (err.status === 401) { account.set(null); setStatus(form, ''); return; }
-        if (err.status === 403 && err.data && err.data.verify) {
-          fetch('/api/account/me', { credentials: 'same-origin' }).then((r) => r.json()).then((me) => account.set(me)).catch(() => {});
-        }
-        if (err.status === 409 && err.data && err.data.duplicate) {
-          fetch('/api/account/me', { credentials: 'same-origin' }).then((r) => r.json()).then((me) => account.set(me)).catch(() => {});
-        }
         setStatus(form, err.offline ? 'Your message could not be sent. Please check your connection, or contact us by email or WhatsApp.' : err.message, 'err');
       }
     });

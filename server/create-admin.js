@@ -61,8 +61,8 @@ function askHidden(question) {
     }
   }
 
-  if (!/^[A-Za-z0-9._-]{3,40}$/.test(username)) {
-    console.error('Username must be 3 to 40 characters: letters, numbers, dot, dash or underscore.');
+  if (!/^[A-Za-z0-9._@-]{3,60}$/.test(username)) {
+    console.error('Username must be 3 to 60 characters: letters, numbers, @, dot, dash or underscore.');
     process.exit(1);
   }
   if (password.length < 8) {

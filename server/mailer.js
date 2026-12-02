@@ -111,4 +111,45 @@ module.exports = {
     intro: 'Someone asked to reset the password for your Veyonix Technologies account. Use this code to choose a new password.',
     footnote: 'If you did not ask for this, you can ignore this email; your password stays the same.',
   })),
+  sendNotification: (to, msg, siteUrl) => {
+    const labels = { internship: 'Internship Application', booking: 'Service Booking', contact: 'Contact Message' };
+    const kind = labels[msg.type] || 'Website Submission';
+    const detail = msg.type === 'internship'
+      ? (msg.fields && msg.fields.area) || ''
+      : (msg.fields && (msg.fields.service || msg.fields.category)) || '';
+    const subject = `[Veyonix] New ${kind}: ${msg.name}${detail ? ' (' + detail + ')' : ''}`;
+    const rows = [
+      ['Type', kind],
+      ['Name', msg.name],
+      ['Email', msg.email],
+      ['Phone', msg.phone || '-'],
+      ...Object.entries(msg.fields || {}).map(([k, v]) => [k.charAt(0).toUpperCase() + k.slice(1), v]),
+      ['Attachments', (msg.attachments && msg.attachments.length) ? msg.attachments.map((a) => a.name).join(', ') : 'None'],
+    ];
+    const adminLink = (siteUrl || 'https://veyonixtechnologies.in').replace(/\/$/, '') + '/admin/#messages';
+    const text = [
+      `New ${kind} received on Veyonix Technologies:`,
+      '',
+      ...rows.map(([k, v]) => `${k}: ${v}`),
+      '',
+      'Message:',
+      msg.message || '',
+      '',
+      `View in admin panel: ${adminLink}`,
+    ].join('\n');
+    const htmlRows = rows.map(([k, v]) =>
+      `<tr><td style="padding:8px 12px;border-bottom:1px solid #e4e4e7;font-weight:600;color:#3f3f46;width:140px">${esc(k)}</td><td style="padding:8px 12px;border-bottom:1px solid #e4e4e7;color:#0b0b0c">${esc(v)}</td></tr>`
+    ).join('');
+    const html = `<!doctype html><html><body style="margin:0;background:#f4f4f5;font-family:Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#0b0b0c">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:28px 12px"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;overflow:hidden">
+<tr><td style="background:#000000;padding:18px 24px;color:#ffffff;font-size:17px;font-weight:600">Veyonix Technologies &middot; New ${esc(kind)}</td></tr>
+<tr><td style="padding:24px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:14px">${htmlRows}</table>
+<div style="margin-top:18px;padding:14px;background:#fafafa;border:1px solid #e4e4e7;border-radius:8px;font-size:14px;line-height:1.6;white-space:pre-wrap">${esc(msg.message || '')}</div>
+<p style="margin:20px 0 0"><a href="${esc(adminLink)}" style="display:inline-block;background:#000000;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-size:14px;font-weight:600">Open Admin Panel</a></p>
+</td></tr>
+</table></td></tr></table></body></html>`;
+    return send(to, subject, { text, html });
+  },
 };
