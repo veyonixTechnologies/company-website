@@ -345,7 +345,7 @@ async function ensureSpreadsheet() {
   const created = await sheetsFetch('', {
     method: 'POST',
     body: {
-      properties: { title: SPREADSHEET_TITLE, locale: 'en_IN', timeZone: 'Asia/Kolkata' },
+      properties: { title: SPREADSHEET_TITLE, timeZone: 'Asia/Kolkata' },
       sheets: [
         { properties: { title: TAB_INTERNSHIP, gridProperties: { frozenRowCount: 1 } } },
         { properties: { title: TAB_SERVICE, gridProperties: { frozenRowCount: 1 } } },
