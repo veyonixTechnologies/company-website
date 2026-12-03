@@ -945,6 +945,8 @@
           const r = out.result || {};
           if (r.email === 'sent' || r.webhook === 'sent' || r.whatsapp === 'sent' || r.telegram === 'sent') {
             toast(`Test alert sent (email: ${r.email}, webhook: ${r.webhook}, whatsapp: ${r.whatsapp}, telegram: ${r.telegram}).`);
+          } else if (r.email === 'failed' || r.webhook === 'failed' || r.whatsapp === 'failed' || r.telegram === 'failed' || out.telegramConfigured) {
+            toast(`Test alert failed (email: ${r.email}, webhook: ${r.webhook}, whatsapp: ${r.whatsapp}, telegram: ${r.telegram}). Check server logs for details.`, true);
           } else {
             toast('No alert channel active yet. Configure SMTP/Resend, a webhook URL, WhatsApp numbers, or Telegram environment variables first.', true);
           }

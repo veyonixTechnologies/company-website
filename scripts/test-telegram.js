@@ -111,15 +111,17 @@ test('2. Telegram group notification delivery & message formatting', async () =>
 
   const text = telegramRequests[0].body.text;
   assert.ok(text.includes('🚀 NEW BOOKING RECEIVED!'));
-  assert.ok(text.includes('🏢 Company: VEYONIX TECHNOLOGIES'));
-  assert.ok(text.includes('- Name: Aarav Kumar'));
-  assert.ok(text.includes('- Email: aarav@example.com'));
-  assert.ok(text.includes('- Phone: +91 9876543210'));
-  assert.ok(text.includes('- Service: Website Development'));
-  assert.ok(text.includes('- Project/Internship: software'));
-  assert.ok(text.includes('- Date: 2026-12-10'));
-  assert.ok(text.includes('- Message: Need a corporate website with booking portal.'));
-  assert.ok(text.includes('📌 Booking ID: booking-fmt-1'));
+  assert.ok(text.includes('🏢 VEYONIX TECHNOLOGIES'));
+  assert.ok(text.includes('👤 CUSTOMER DETAILS'));
+  assert.ok(text.includes('Name: Aarav Kumar'));
+  assert.ok(text.includes('Email: aarav@example.com'));
+  assert.ok(text.includes('Phone: +91 9876543210'));
+  assert.ok(text.includes('📋 BOOKING DETAILS'));
+  assert.ok(text.includes('Service: Website Development'));
+  assert.ok(text.includes('Type: Service'));
+  assert.ok(text.includes('Date: 2026-12-10'));
+  assert.ok(text.includes('Message: Need a corporate website with booking portal.'));
+  assert.ok(text.includes('🆔 Booking ID: booking-fmt-1'));
   assert.ok(text.includes('📊 Status: NEW BOOKING'));
   assert.ok(text.includes('— VEYONIX AUTOMATED NOTIFICATION SYSTEM'));
 });
@@ -201,7 +203,8 @@ test('4. Multiple consecutive bookings each send their own notification', async 
   assert.equal(telegramRequests.length, 2);
   assert.ok(telegramRequests[0].body.text.includes('Customer One'));
   assert.ok(telegramRequests[1].body.text.includes('Intern Two'));
-  assert.ok(telegramRequests[1].body.text.includes('- Project/Internship: Artificial Intelligence'));
+  assert.ok(telegramRequests[1].body.text.includes('Service: Artificial Intelligence'));
+  assert.ok(telegramRequests[1].body.text.includes('Type: Internship'));
 });
 
 test('5. Telegram API failure does not break booking & redacts token in logs', async () => {
@@ -276,4 +279,54 @@ test('7. Admin test endpoint requires authentication and never exposes bot token
   assert.equal(res.status, 401);
   const text = await res.text();
   assert.ok(!text.includes(process.env.TELEGRAM_BOT_TOKEN));
+});
+
+test('8. Retries transient 503 errors and succeeds without duplicating', async () => {
+  let calls = 0;
+  const prevFetch = global.fetch;
+  global.fetch = async (url, options = {}) => {
+    const urlStr = String(url);
+    if (urlStr.startsWith('https://api.telegram.org/')) {
+      calls += 1;
+      if (calls === 1) {
+        return new Response(JSON.stringify({ ok: false, error_code: 503, description: 'Service Unavailable' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({
+        ok: true,
+        result: { message_id: 99, chat: { id: Number(process.env.TELEGRAM_GROUP_ID) } },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return prevFetch(url, options);
+  };
+  try {
+    const status = await telegram.sendBookingNotification({
+      id: 'retry-ok-1',
+      type: 'booking',
+      createdAt: new Date().toISOString(),
+      name: 'Retry User',
+      email: 'retry@example.com',
+      message: 'Retry test.',
+    });
+    assert.equal(status, 'sent');
+    assert.equal(calls, 2);
+  } finally {
+    global.fetch = prevFetch;
+  }
+});
+
+test('9. Simultaneous bookings are each delivered independently', async () => {
+  const bookings = [1, 2, 3].map((i) => ({
+    id: `concurrent-${i}`,
+    type: 'booking',
+    createdAt: new Date().toISOString(),
+    name: `Concurrent ${i}`,
+    email: `c${i}@example.com`,
+    message: `Concurrent request ${i}`,
+  }));
+  const results = await Promise.all(bookings.map((b) => telegram.sendBookingNotification(b)));
+  assert.deepEqual(results, ['sent', 'sent', 'sent']);
+  assert.equal(telegramRequests.length, 3);
 });
