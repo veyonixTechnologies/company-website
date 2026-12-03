@@ -188,7 +188,7 @@
     const url = projectUrl(p);
     return el('article', { className: 'project' }, [
       el('a', { className: 'project-media', href: url, tabindex: '-1', 'aria-hidden': 'true' }, [
-        el('img', { src: coverFor(p), alt: '', loading: 'lazy', decoding: 'async', width: '640', height: '400' }),
+        el('img', { src: coverFor(p), alt: '', decoding: 'async', width: '640', height: '400' }),
         statusBadge(p),
       ]),
       el('div', { className: 'project-body' }, [
@@ -596,7 +596,7 @@
       el('div', { className: 'loader', 'aria-hidden': 'true' }, [el('i'), el('i'), el('i'), el('i'), el('i')]),
       el('span', { text: form.getAttribute('data-loading') || 'Sending...' }),
     ]));
-    form.addEventListener('input', (e) => {
+    form.addEventListener('change', (e) => { const field = e.target.closest('.field'); if (field) field.classList.remove('invalid'); }); form.addEventListener('input', (e) => {
       const field = e.target.closest('.field');
       if (field) field.classList.remove('invalid');
     });
@@ -791,7 +791,7 @@
     addLoader(form);
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const payload = Object.assign({ type: form.getAttribute('data-form') }, formValues(form));
+      if (form.classList.contains('is-sending')) return; const payload = Object.assign({ type: form.getAttribute('data-form') }, formValues(form));
       const zoneEl = $('[data-dropzone]', form);
       const dz = zoneEl ? dropzones.get(zoneEl) : null;
       if (dz) {
@@ -826,7 +826,7 @@
      when the visitor has asked for reduced motion. */
   (function effects3d() {
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const mouse = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    const mouse = window.matchMedia('(any-hover: hover) and (any-pointer: fine)').matches || window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 
     // Pause spinning shapes while they are off screen.
     const spinners = $$('.hero-orbit, .proj-cube');

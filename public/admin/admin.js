@@ -155,17 +155,21 @@
     $('#login-view').hidden = true;
     $('#app-view').hidden = false;
     api('GET', '/api/auth/me').then((me) => {
-      if (!me.warning || $('#storage-warning')) return;
-      const b = el('div', { className: 'toast err', text: me.warning });
-      b.id = 'storage-warning';
-      b.style.cssText = 'position:static;display:block;margin:0 0 12px;max-width:none';
-      $('#app-view').prepend(b);
+      adminMeta = me || {};
+      if (me.warning && !$('#storage-warning')) {
+        const b = el('div', { className: 'toast err', text: me.warning });
+        b.id = 'storage-warning';
+        b.style.cssText = 'position:static;display:block;margin:0 0 12px;max-width:none';
+        $('#app-view').prepend(b);
+      }
+      if (site) render();
     }).catch(() => {});
     await Promise.all([loadSite(), loadMessages()]);
     render();
   }
 
   async function loadSite() { site = await api('GET', '/api/admin/content'); }
+  let adminMeta = {};
   let statuses = {};
   async function loadMessages() {
     const data = await api('GET', '/api/admin/messages');
@@ -199,7 +203,7 @@
   window.addEventListener('hashchange', () => { if (site) render(); });
   window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 
-  function currentView() { return location.hash.slice(1) || 'dashboard'; }
+  function currentView() { return (location.hash.slice(1).split('?')[0]) || 'dashboard'; }
 
   function render() {
     const view = currentView();
@@ -215,6 +219,10 @@
     if (COLLECTIONS[view] && view !== 'chatKnowledge') return renderCollection(view, host);
     if (view === 'tech') return renderTech(host);
     if (view === 'text') return renderText(host);
+    if (view === 'internships') return renderSubmissions('internship', host);
+    if (view === 'services') return renderSubmissions('booking', host);
+    if (view === 'documents') return renderDocuments(host);
+    if (view === 'exports') return renderExports(host);
     if (view === 'messages') return renderMessages(host);
     if (view === 'users') return renderUsers(host);
     if (view === 'settings') return renderSettings(host);
@@ -357,21 +365,71 @@
     const projects = site.projects;
     const published = projects.filter((p) => p.published !== false);
     const unread = messages.filter((m) => !m.read).length;
-    const internships = messages.filter((m) => m.type === 'internship').length;
-    host.appendChild(viewHead('Dashboard', 'An overview of your website. Changes you make in any section appear on the website straight away.'));
+    const internships = messages.filter((m) => m.type === 'internship');
+    const services = messages.filter((m) => m.type === 'booking');
+    const pending = messages.filter((m) => (m.type === 'internship' || m.type === 'booking') && (m.status || 'received') === 'received');
+    const gs = adminMeta.sheets || {};
+    const sheetsLabel = gs.connected ? (gs.needsReconnect ? 'Reconnect needed' : 'Connected') : 'Not connected';
+    const storageLabel = adminMeta.storagePersistent ? ('Persistent (' + (adminMeta.storage || 'file') + ')') : 'Temporary';
+    const tgLabel = adminMeta.telegramConfigured ? 'Active' : 'Not configured';
+
+    host.appendChild(viewHead('Overview', 'Live overview of applications, service requests, Google Sheets sync, document storage and Telegram alerts.'));
     const tile = (num, label, view) => el('button', { type: 'button', className: 'tile', onclick: () => { location.hash = view; } }, [
       el('strong', { text: String(num) }), el('span', { text: label }),
     ]);
     host.appendChild(el('div', { className: 'tiles' }, [
-      tile(published.length + ' / ' + projects.length, 'Projects published', 'projects'),
-      tile(published.filter((p) => p.category !== 'hardware').length, 'Software projects', 'projects'),
-      tile(published.filter((p) => p.category !== 'software').length, 'Hardware projects', 'projects'),
-      tile(projects.filter((p) => p.featured && p.published !== false).length, 'Featured on homepage', 'homepage'),
+      tile(internships.length, 'Internship applications', 'internships'),
+      tile(services.length, 'Service requests', 'services'),
+      tile(pending.length, 'Pending review', 'internships'),
       tile(unread, 'Unread messages', 'messages'),
-      tile(internships, 'Internship applications', 'messages'),
-      tile(site.team.length, 'Team members', 'team'),
-      tile(site.chatKnowledge.length, 'Chatbot answers', 'chatbot'),
+      tile(sheetsLabel, 'Google Sheets status', 'exports'),
+      tile(storageLabel, 'Document storage', 'documents'),
+      tile(tgLabel, 'Telegram integration', 'exports'),
+      tile(published.length + ' / ' + projects.length, 'Projects published', 'projects'),
     ]));
+
+    const recent = messages.filter((m) => m.type === 'internship' || m.type === 'booking').slice(0, 6);
+    const recentPanel = el('div', { className: 'panel' }, [
+      el('div', { className: 'panel-head-row' }, [
+        el('h2', { text: 'Recent submissions' }),
+        el('div', { className: 'btn-row-inline' }, [
+          el('a', { className: 'btn btn-secondary btn-sm', href: '#internships', text: 'Manage internships' }),
+          el('a', { className: 'btn btn-secondary btn-sm', href: '#services', text: 'Manage services' }),
+        ]),
+      ]),
+    ]);
+    if (!recent.length) {
+      recentPanel.appendChild(el('p', { className: 'muted', text: 'No internship applications or service requests received yet.' }));
+    } else {
+      const tbody = el('tbody');
+      recent.forEach((m) => {
+        const dt = new Date(m.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
+        const syncText = m.sheets === 'sent' ? 'Synced' : m.sheets === 'failed' ? 'Failed' : 'Pending';
+        const syncCls = m.sheets === 'sent' ? 'pill ok' : m.sheets === 'failed' ? 'pill err' : 'pill';
+        tbody.appendChild(el('tr', null, [
+          el('td', null, [el('strong', { text: m.name }), el('div', { className: 'muted-xs', text: m.email })]),
+          el('td', { text: m.type === 'internship' ? 'Internship' : 'Service Request' }),
+          el('td', { text: m.type === 'internship' ? (m.fields.area || '-') : (m.fields.service || m.fields.category || '-') }),
+          el('td', { text: dt + ' IST' }),
+          el('td', { text: (statuses[m.type] && statuses[m.type][m.status || 'received']) || 'Received' }),
+          el('td', null, [el('span', { className: syncCls, text: syncText })]),
+        ]));
+      });
+      recentPanel.appendChild(el('div', { className: 'table-wrap' }, [
+        el('table', { className: 'data-table' }, [
+          el('thead', null, [el('tr', null, [
+            el('th', { text: 'Applicant / Customer' }),
+            el('th', { text: 'Type' }),
+            el('th', { text: 'Track / Service' }),
+            el('th', { text: 'Submitted' }),
+            el('th', { text: 'Status' }),
+            el('th', { text: 'Google Sheets' }),
+          ])]),
+          tbody,
+        ]),
+      ]));
+    }
+    host.appendChild(recentPanel);
     if (site.mailMode === 'off') host.appendChild(mailNotice());
     if (!site.googleEnabled) host.appendChild(googleNotice());
     host.appendChild(el('div', { className: 'panel' }, [
@@ -966,6 +1024,483 @@
       });
     });
     host.appendChild(form);
+  }
+
+  /* ---------- internships & service requests tables ---------- */
+
+  function renderSubmissions(type, host) {
+    const isIntern = type === 'internship';
+    const title = isIntern ? 'Internship management' : 'Service requests';
+    const intro = isIntern
+      ? 'Review internship applications, update statuses, download resumes and export to Excel.'
+      : 'Review customer service requests, update statuses, download briefs and export to Excel.';
+    const excelHref = isIntern ? '/api/admin/export/internships.xlsx' : '/api/admin/export/services.xlsx';
+    const excelLabel = isIntern ? 'DOWNLOAD INTERNSHIP EXCEL' : 'DOWNLOAD SERVICE EXCEL';
+
+    let searchTerm = '';
+    let statusFilter = 'all';
+
+    const syncBtn = el('button', {
+      type: 'button',
+      className: 'btn btn-secondary',
+      text: 'Sync failed to Google Sheets',
+      onclick: async () => {
+        await withBusy(syncBtn, async () => {
+          const res = await api('POST', '/api/admin/sheets/retry', {});
+          await loadMessages();
+          draw();
+          toast(`Google Sheets sync: ${res.synced} synced, ${res.failed} failed.`);
+        });
+      },
+    });
+    const refreshBtn = el('button', {
+      type: 'button',
+      className: 'btn btn-secondary',
+      text: 'Refresh',
+      onclick: async () => {
+        try { await loadMessages(); draw(); toast('Records refreshed.'); } catch (err) { toast(err.message, true); }
+      },
+    });
+    const actions = el('div', { className: 'btn-row-inline' }, [
+      el('a', { className: 'btn btn-primary', href: excelHref, text: excelLabel }),
+      syncBtn,
+      refreshBtn,
+    ]);
+    host.appendChild(viewHead(title, intro, actions));
+
+    const searchInput = el('input', {
+      type: 'search',
+      className: 'search-input',
+      placeholder: isIntern ? 'Search by name, email, phone, track or college...' : 'Search by name, email, phone, service or organisation...',
+      'aria-label': 'Search records',
+    });
+    const statusSel = el('select', { className: 'status-select', 'aria-label': 'Filter by status' }, [
+      el('option', { value: 'all', text: 'All statuses' }),
+      ...Object.entries(statuses[type] || {}).map(([v, l]) => el('option', { value: v, text: l })),
+    ]);
+    searchInput.addEventListener('input', () => { searchTerm = searchInput.value.trim().toLowerCase(); draw(); });
+    statusSel.addEventListener('change', () => { statusFilter = statusSel.value; draw(); });
+
+    host.appendChild(el('div', { className: 'toolbar-row' }, [searchInput, statusSel]));
+    const box = el('div');
+    host.appendChild(box);
+
+    function syncBadge(m) {
+      if (m.sheets === 'sent') return el('span', { className: 'pill ok', text: 'Synced' });
+      if (m.sheets === 'failed') {
+        const retryBtn = el('button', {
+          type: 'button',
+          className: 'btn btn-secondary btn-xs',
+          text: 'Retry',
+          onclick: async () => {
+            await withBusy(retryBtn, async () => {
+              const res = await api('POST', '/api/admin/sheets/retry', { id: m.id });
+              await loadMessages();
+              draw();
+              toast(res.synced ? 'Synced to Google Sheets.' : 'Sync failed. Check Google Sheets connection.', !res.synced);
+            });
+          },
+        });
+        return el('div', { className: 'sync-cell' }, [
+          el('span', { className: 'pill err', text: 'Failed', title: m.sheetsError || '' }),
+          retryBtn,
+        ]);
+      }
+      return el('span', { className: 'pill', text: m.sheets === 'disconnected' ? 'Not connected' : 'Pending' });
+    }
+
+    function draw() {
+      box.textContent = '';
+      const rows = messages.filter((m) => {
+        if (m.type !== type) return false;
+        if (statusFilter !== 'all' && (m.status || 'received') !== statusFilter) return false;
+        if (searchTerm) {
+          const hay = [m.name, m.email, m.phone, m.message, ...Object.values(m.fields || {})].join(' ').toLowerCase();
+          if (!hay.includes(searchTerm)) return false;
+        }
+        return true;
+      });
+      if (!rows.length) {
+        box.appendChild(el('div', { className: 'panel empty-state', text: isIntern ? 'No internship applications match this filter.' : 'No service requests match this filter.' }));
+        return;
+      }
+
+      const tbody = el('tbody');
+      rows.forEach((m) => {
+        const f = m.fields || {};
+        const dt = new Date(m.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
+        const sel = el('select', { className: 'status-select', 'aria-label': 'Status' },
+          Object.entries(statuses[type] || {}).map(([v, l]) => el('option', { value: v, text: l })));
+        sel.value = m.status || 'received';
+        sel.addEventListener('change', async () => {
+          sel.disabled = true;
+          try {
+            const updated = await api('PATCH', '/api/admin/messages/' + encodeURIComponent(m.id), { status: sel.value });
+            messages = messages.map((x) => (x.id === m.id ? updated : x));
+            updateBadge();
+            toast('Status updated.');
+          } catch (err) {
+            sel.value = m.status || 'received';
+            toast(err.message, true);
+          } finally {
+            sel.disabled = false;
+          }
+        });
+
+        const docsEl = (m.attachments && m.attachments.length)
+          ? el('div', { className: 'doc-links' }, m.attachments.map((a) => el('a', {
+            href: '/api/admin/attachments/' + encodeURIComponent(a.id),
+            download: a.name,
+            className: 'doc-chip',
+            text: a.name,
+          })))
+          : el('span', { className: 'muted-xs', text: 'None' });
+
+        const detailsCell = isIntern
+          ? el('td', null, [
+            el('strong', { text: f.area || '-' }),
+            el('div', { className: 'muted-xs', text: [f.college, f.course, f.year].filter(Boolean).join(' • ') }),
+            el('div', { className: 'msg-snippet', text: m.message }),
+          ])
+          : el('td', null, [
+            el('strong', { text: f.service || f.category || '-' }),
+            el('div', { className: 'muted-xs', text: [f.category, f.timeline, f.date ? 'Call: ' + f.date : ''].filter(Boolean).join(' • ') }),
+            el('div', { className: 'msg-snippet', text: m.message }),
+          ]);
+
+        const contactCell = el('td', null, [
+          el('strong', { text: m.name }),
+          el('div', { className: 'muted-xs' }, [el('a', { href: 'mailto:' + m.email, text: m.email })]),
+          m.phone ? el('div', { className: 'muted-xs' }, [el('a', { href: 'tel:' + m.phone.replace(/[^\d+]/g, ''), text: m.phone })]) : null,
+          !isIntern && f.organisation ? el('div', { className: 'muted-xs', text: f.organisation }) : null,
+        ]);
+
+        tbody.appendChild(el('tr', null, [
+          contactCell,
+          detailsCell,
+          el('td', { text: dt + ' IST' }),
+          el('td', null, [sel]),
+          el('td', null, [docsEl]),
+          el('td', null, [syncBadge(m)]),
+        ]));
+      });
+
+      box.appendChild(el('div', { className: 'panel table-wrap' }, [
+        el('table', { className: 'data-table' }, [
+          el('thead', null, [el('tr', null, [
+            el('th', { text: isIntern ? 'Applicant' : 'Customer' }),
+            el('th', { text: isIntern ? 'Track & Education' : 'Service Details' }),
+            el('th', { text: 'Submitted (IST)' }),
+            el('th', { text: 'Status' }),
+            el('th', { text: isIntern ? 'Resume / Docs' : 'Documents' }),
+            el('th', { text: 'Google Sheets' }),
+          ])]),
+          tbody,
+        ]),
+      ]));
+    }
+
+    draw();
+  }
+
+  /* ---------- document management ---------- */
+
+  function renderDocuments(host) {
+    let docs = [];
+    let storageInfo = '';
+    let searchTerm = '';
+    let typeFilter = 'all';
+
+    const refreshBtn = el('button', { type: 'button', className: 'btn btn-secondary', text: 'Refresh', onclick: () => loadDocs() });
+    host.appendChild(viewHead('Document management', 'All resumes and supporting files uploaded through internship and service forms. Files are protected and only downloadable by signed-in admins.', refreshBtn));
+
+    const searchInput = el('input', {
+      type: 'search',
+      className: 'search-input',
+      placeholder: 'Search by file name, applicant name or email...',
+      'aria-label': 'Search documents',
+    });
+    const typeSel = el('select', { className: 'status-select', 'aria-label': 'Filter by submission type' }, [
+      el('option', { value: 'all', text: 'All submissions' }),
+      el('option', { value: 'internship', text: 'Internship applications' }),
+      el('option', { value: 'booking', text: 'Service requests' }),
+    ]);
+    searchInput.addEventListener('input', () => { searchTerm = searchInput.value.trim().toLowerCase(); draw(); });
+    typeSel.addEventListener('change', () => { typeFilter = typeSel.value; draw(); });
+
+    const metaBanner = el('div', { className: 'panel', style: 'padding:14px 18px' });
+    host.appendChild(metaBanner);
+    host.appendChild(el('div', { className: 'toolbar-row' }, [searchInput, typeSel]));
+    const box = el('div');
+    host.appendChild(box);
+
+    async function loadDocs() {
+      box.textContent = '';
+      box.appendChild(el('div', { className: 'panel empty-state', text: 'Loading documents...' }));
+      try {
+        const res = await api('GET', '/api/admin/attachments');
+        docs = res.documents || [];
+        storageInfo = res.persistent
+          ? `Persistent storage active (${res.storage === 'redis' ? 'Upstash Redis cloud storage' : 'server data/attachments directory'}).`
+          : 'Temporary memory storage: configure Redis for persistence across deploys.';
+        metaBanner.textContent = storageInfo + ` Total stored documents: ${docs.length}.`;
+        draw();
+      } catch (err) {
+        box.textContent = '';
+        box.appendChild(el('div', { className: 'panel empty-state', text: err.message }));
+      }
+    }
+
+    function fmtBytes(n) {
+      return n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+    }
+
+    function draw() {
+      box.textContent = '';
+      const filtered = docs.filter((d) => {
+        if (typeFilter !== 'all' && d.submissionType !== typeFilter) return false;
+        if (searchTerm) {
+          const hay = [d.name, d.applicantName, d.applicantEmail, d.mime, d.messageId].join(' ').toLowerCase();
+          if (!hay.includes(searchTerm)) return false;
+        }
+        return true;
+      });
+      if (!filtered.length) {
+        box.appendChild(el('div', { className: 'panel empty-state', text: 'No documents found.' }));
+        return;
+      }
+      const tbody = el('tbody');
+      filtered.forEach((d) => {
+        const dt = new Date(d.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
+        tbody.appendChild(el('tr', null, [
+          el('td', null, [el('strong', { text: d.name }), el('div', { className: 'muted-xs', text: fmtBytes(d.size) })]),
+          el('td', { text: d.mime }),
+          el('td', { text: d.submissionType === 'internship' ? 'Internship' : d.submissionType === 'booking' ? 'Service Request' : d.submissionType }),
+          el('td', null, [el('strong', { text: d.applicantName }), el('div', { className: 'muted-xs', text: d.applicantEmail })]),
+          el('td', { text: dt + ' IST' }),
+          el('td', null, [
+            el('a', {
+              className: 'btn btn-primary btn-sm',
+              href: '/api/admin/attachments/' + encodeURIComponent(d.id),
+              download: d.name,
+              text: 'Download',
+            }),
+          ]),
+        ]));
+      });
+      box.appendChild(el('div', { className: 'panel table-wrap' }, [
+        el('table', { className: 'data-table' }, [
+          el('thead', null, [el('tr', null, [
+            el('th', { text: 'Document' }),
+            el('th', { text: 'File type' }),
+            el('th', { text: 'Category' }),
+            el('th', { text: 'Applicant / Customer' }),
+            el('th', { text: 'Uploaded (IST)' }),
+            el('th', { text: 'Action' }),
+          ])]),
+          tbody,
+        ]),
+      ]));
+    }
+
+    loadDocs();
+  }
+
+  /* ---------- exports, Google Sheets & Telegram reports ---------- */
+
+  function renderExports(host) {
+    const queryStr = location.hash.split('?')[1] || '';
+    const q = new URLSearchParams(queryStr);
+    if (q.get('google') === 'connected') toast('Google account connected and spreadsheet created.');
+    else if (q.get('google_error')) toast('Google connection error: ' + q.get('google_error'), true);
+
+    host.appendChild(viewHead('Exports & Google Sheets', 'Connect your Google account for automatic spreadsheet sync, download Excel (.xlsx) reports, and manage 24-hour Telegram reports.'));
+
+    // 1. Google Sheets Panel
+    const gsPanel = el('div', { className: 'panel' }, [el('h2', { text: 'Google Sheets integration' })]);
+    const gsBody = el('div');
+    gsPanel.appendChild(gsBody);
+    host.appendChild(gsPanel);
+
+    async function drawGoogleStatus() {
+      gsBody.textContent = 'Checking Google Sheets status...';
+      try {
+        const gs = await api('GET', '/api/admin/google/status');
+        adminMeta.sheets = gs;
+        gsBody.textContent = '';
+
+        const internAll = messages.filter((m) => m.type === 'internship');
+        const internSynced = internAll.filter((m) => m.sheets === 'sent').length;
+        const internFailed = internAll.filter((m) => m.sheets === 'failed').length;
+        const svcAll = messages.filter((m) => m.type === 'booking');
+        const svcSynced = svcAll.filter((m) => m.sheets === 'sent').length;
+        const svcFailed = svcAll.filter((m) => m.sheets === 'failed').length;
+
+        const total = internAll.length + svcAll.length;
+        const synced = internSynced + svcSynced;
+        const failed = internFailed + svcFailed;
+
+        const statusBadge = gs.connected
+          ? (gs.needsReconnect ? el('span', { className: 'pill err', text: 'Reconnect required' }) : el('span', { className: 'pill ok', text: 'Connected' }))
+          : el('span', { className: 'pill', text: 'Disconnected' });
+
+        gsBody.appendChild(el('div', { className: 'status-row' }, [
+          el('span', { text: 'Google account status: ' }),
+          statusBadge,
+          gs.email ? el('span', { className: 'muted', text: ` (${gs.email})` }) : null,
+        ]));
+
+        if (!gs.oauthConfigured) {
+          gsBody.appendChild(el('p', {
+            className: 'muted',
+            text: 'Google OAuth credentials are not configured on the server. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET (or GOOGLE_SHEETS_CLIENT_ID and GOOGLE_SHEETS_CLIENT_SECRET) in your environment variables.',
+          }));
+        }
+
+        if (gs.spreadsheetUrl) {
+          gsBody.appendChild(el('p', { className: 'muted' }, [
+            'Live Google Spreadsheet: ',
+            el('a', { href: gs.spreadsheetUrl, target: '_blank', rel: 'noopener noreferrer', text: 'VEYONIX TECHNOLOGIES – FORM RESPONSES' }),
+          ]));
+        }
+
+        if (gs.lastError) {
+          gsBody.appendChild(el('p', { className: 'toast err', style: 'position:static;display:block;margin:10px 0;max-width:none', text: 'Last sync error: ' + gs.lastError }));
+        }
+
+        // Per-worksheet status table
+        const wsStatusBadge = (count, syncedCount, failedCount) => {
+          if (!gs.connected) return el('span', { className: 'pill', text: 'Waiting for Google connection' });
+          if (failedCount > 0) return el('span', { className: 'pill err', text: `${failedCount} failed` });
+          if (count === 0 || syncedCount === count) return el('span', { className: 'pill ok', text: 'Synced & Ready' });
+          return el('span', { className: 'pill', text: `${count - syncedCount} pending` });
+        };
+
+        gsBody.appendChild(el('div', { className: 'table-wrap', style: 'margin:12px 0' }, [
+          el('table', { className: 'data-table' }, [
+            el('thead', null, [el('tr', null, [
+              el('th', { text: 'Worksheet / Tab' }),
+              el('th', { text: 'Records' }),
+              el('th', { text: 'Synced' }),
+              el('th', { text: 'Failed' }),
+              el('th', { text: 'Worksheet Status' }),
+            ])]),
+            el('tbody', null, [
+              el('tr', null, [
+                el('td', null, [el('strong', { text: 'Internship Applications' })]),
+                el('td', { text: String(internAll.length) }),
+                el('td', { text: String(internSynced) }),
+                el('td', { text: String(internFailed) }),
+                el('td', null, [wsStatusBadge(internAll.length, internSynced, internFailed)]),
+              ]),
+              el('tr', null, [
+                el('td', null, [el('strong', { text: 'Service Requests' })]),
+                el('td', { text: String(svcAll.length) }),
+                el('td', { text: String(svcSynced) }),
+                el('td', { text: String(svcFailed) }),
+                el('td', null, [wsStatusBadge(svcAll.length, svcSynced, svcFailed)]),
+              ]),
+            ]),
+          ]),
+        ]));
+
+        gsBody.appendChild(el('p', { className: 'muted', text: `Overall sync summary: ${synced} of ${total} submissions synced, ${failed} failed.` }));
+
+        const btnRow = el('div', { className: 'btn-row-inline', style: 'margin-top:14px' });
+        if (gs.oauthConfigured) {
+          btnRow.appendChild(el('a', {
+            className: 'btn btn-primary',
+            href: '/api/admin/google/start',
+            text: gs.connected ? 'Reconnect Google Account' : 'Connect Google Account',
+          }));
+        }
+        if (gs.connected) {
+          const retryBtn = el('button', {
+            type: 'button',
+            className: 'btn btn-secondary',
+            text: 'Sync / Retry Failed Records',
+            onclick: async () => {
+              await withBusy(retryBtn, async () => {
+                const res = await api('POST', '/api/admin/sheets/retry', {});
+                await loadMessages();
+                await drawGoogleStatus();
+                toast(`Google Sheets sync complete: ${res.synced} synced, ${res.failed} failed.`);
+              });
+            },
+          });
+          const discBtn = el('button', {
+            type: 'button',
+            className: 'btn btn-danger',
+            text: 'Disconnect Google Account',
+            onclick: async () => {
+              if (!confirm('Disconnect Google Sheets? Existing database records will remain safe, and new submissions will queue until you reconnect.')) return;
+              await withBusy(discBtn, async () => {
+                await api('POST', '/api/admin/google/disconnect', {});
+                await drawGoogleStatus();
+                toast('Google account disconnected.');
+              });
+            },
+          });
+          btnRow.appendChild(retryBtn);
+          btnRow.appendChild(discBtn);
+        }
+        gsBody.appendChild(btnRow);
+      } catch (err) {
+        gsBody.textContent = err.message;
+      }
+    }
+    drawGoogleStatus();
+
+    // 2. Excel Export Management Panel
+    host.appendChild(el('div', { className: 'panel' }, [
+      el('h2', { text: 'Excel (.xlsx) export management' }),
+      el('p', { className: 'muted', text: 'Download formatted .xlsx Excel workbooks at any time with all latest submissions, column headings and statuses.' }),
+      el('div', { className: 'btn-row-inline', style: 'margin-top:14px' }, [
+        el('a', { className: 'btn btn-primary', href: '/api/admin/export/internships.xlsx', text: 'Download Internship Applications (.xlsx)' }),
+        el('a', { className: 'btn btn-primary', href: '/api/admin/export/services.xlsx', text: 'Download Service Requests (.xlsx)' }),
+        el('a', { className: 'btn btn-secondary', href: '/api/admin/export/all.xlsx', text: 'Download All Records (.xlsx)' }),
+      ]),
+    ]));
+
+    // 3. Telegram 24-Hour Report Panel
+    const dr = adminMeta.dailyReport || {};
+    const tgPanel = el('div', { className: 'panel' }, [
+      el('h2', { text: 'Telegram 24-hour automated report (IST)' }),
+      el('p', { className: 'muted', text: adminMeta.telegramConfigured
+        ? 'Telegram bot is active. Automated daily reports with both .xlsx Excel attachments are scheduled for 09:00 AM IST.'
+        : 'Telegram bot is not configured (set TELEGRAM_BOT_TOKEN and TELEGRAM_GROUP_ID on the server).' }),
+      dr.lastSentAt
+        ? el('p', { className: 'muted', text: `Last automated report sent: ${new Date(dr.lastSentAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST (${dr.lastDate})` })
+        : null,
+    ]);
+    const sendNowBtn = el('button', {
+      type: 'button',
+      className: 'btn btn-primary',
+      text: 'Send 24-Hour Report to Telegram Now',
+      onclick: async () => {
+        await withBusy(sendNowBtn, async () => {
+          const res = await api('POST', '/api/admin/telegram/daily-report', { dryRun: false });
+          toast(`24-hour report & ${res.attachments.length} Excel files sent to Telegram.`);
+        });
+      },
+    });
+    const dryRunBtn = el('button', {
+      type: 'button',
+      className: 'btn btn-secondary',
+      text: 'Preview Report (Safe Dry-Run)',
+      onclick: async () => {
+        await withBusy(dryRunBtn, async () => {
+          const res = await api('POST', '/api/admin/telegram/daily-report', { dryRun: true });
+          preview.hidden = false;
+          preview.textContent = res.summary + '\n\nAttachments:\n' + res.attachments.map((a) => `- ${a.filename} (${a.bytes} bytes)`).join('\n');
+          toast('Dry-run report generated without sending to Telegram.');
+        });
+      },
+    });
+    const preview = el('pre', { className: 'report-preview', hidden: true });
+    tgPanel.appendChild(el('div', { className: 'btn-row-inline', style: 'margin-top:14px' }, [sendNowBtn, dryRunBtn]));
+    tgPanel.appendChild(preview);
+    host.appendChild(tgPanel);
   }
 
   /* ---------- messages ---------- */

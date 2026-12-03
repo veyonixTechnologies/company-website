@@ -58,6 +58,12 @@
       "maxDuration": 30
     }
   },
+  "crons": [
+    {
+      "path": "/api/cron/daily-report",
+      "schedule": "30 3 * * *"
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",

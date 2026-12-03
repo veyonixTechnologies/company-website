@@ -18,6 +18,8 @@ const chatbot = require('./chatbot');
 const mailer = require('./mailer');
 const notify = require('./notify');
 const telegram = require('./telegram');
+const sheets = require('./sheets');
+const excel = require('./excel');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const PORT = Number(process.env.PORT) || 3000;
@@ -751,6 +753,52 @@ app.post('/api/messages', smallJson, async (req, res, next) => {
 
     const siteUrl = (process.env.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
 
+    // Sync to Google Sheets first (if OAuth connected or legacy webhook configured)
+    // so instant notifications report accurate sync status.
+    if (type === 'internship' || type === 'booking') {
+      const gsStatus = sheets.getStatus();
+      if (gsStatus.connected) {
+        try {
+          const syncRes = await sheets.syncSubmission(msg, siteUrl);
+          msg.sheets = syncRes.status;
+          if (syncRes.error) msg.sheetsError = syncRes.error;
+          if (syncRes.status === 'sent') msg.sheetsSyncedAt = new Date().toISOString();
+        } catch (sheetsErr) {
+          msg.sheets = 'failed';
+          msg.sheetsError = sheetsErr && sheetsErr.message ? sheetsErr.message : String(sheetsErr);
+        }
+      } else if ((process.env.SHEETS_WEBHOOK_URL || '').trim()) {
+        try {
+          const result = await sendToSheets(msg, siteUrl);
+          if (result) msg.sheets = result;
+        } catch (sheetsErr) {
+          msg.sheets = 'failed';
+          console.error('Google Sheets sync error:', sheetsErr && sheetsErr.message ? sheetsErr.message : sheetsErr);
+        }
+      } else {
+        msg.sheets = 'disconnected';
+      }
+      const allMsgs = store.read('messages', []);
+      const savedMsg = allMsgs.find((m) => m.id === msg.id);
+      if (savedMsg) {
+        savedMsg.sheets = msg.sheets;
+        if (msg.sheetsError) savedMsg.sheetsError = msg.sheetsError;
+        if (msg.sheetsSyncedAt) savedMsg.sheetsSyncedAt = msg.sheetsSyncedAt;
+        store.write('messages', allMsgs);
+      }
+    } else if ((process.env.SHEETS_WEBHOOK_URL || '').trim()) {
+      try {
+        const result = await sendToSheets(msg, siteUrl);
+        if (result) {
+          const allMsgs = store.read('messages', []);
+          const savedMsg = allMsgs.find((m) => m.id === msg.id);
+          if (savedMsg) { savedMsg.sheets = result; store.write('messages', allMsgs); }
+        }
+      } catch (sheetsErr) {
+        console.error('Google Sheets sync error:', sheetsErr && sheetsErr.message ? sheetsErr.message : sheetsErr);
+      }
+    }
+
     // Notify the admin via email, alert webhook, WhatsApp, and/or CEO Telegram group.
     try {
       const alertResult = await notify.send(msg, content.settings, siteUrl);
@@ -763,20 +811,6 @@ app.post('/api/messages', smallJson, async (req, res, next) => {
       console.error('Notification error:', notifyErr && notifyErr.message ? notifyErr.message : notifyErr);
     }
 
-    // Copy every form to Google Sheets. Done before replying so the copy is not
-    // cut off on serverless hosts; the request times out after a few seconds.
-    if ((process.env.SHEETS_WEBHOOK_URL || '').trim()) {
-      try {
-        const result = await sendToSheets(msg, siteUrl);
-        if (result) {
-          const all = store.read('messages', []);
-          const saved = all.find((m) => m.id === msg.id);
-          if (saved) { saved.sheets = result; store.write('messages', all); }
-        }
-      } catch (sheetsErr) {
-        console.error('Google Sheets sync error:', sheetsErr && sheetsErr.message ? sheetsErr.message : sheetsErr);
-      }
-    }
     res.json({ ok: true, id: msg.id });
   } catch (err) { next(err); }
 });
@@ -1348,7 +1382,17 @@ app.get('/api/auth/me', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const s = getSession(req);
   if (!s) return res.status(401).json({ error: 'Please sign in.' });
-  res.json({ username: s.username, storage: store.MODE, warning: store.persistent ? '' : STORAGE_MISSING, mailMode: mailer.MODE });
+  const sec = store.read('secret') || {};
+  res.json({
+    username: s.username,
+    storage: store.MODE,
+    storagePersistent: store.persistent,
+    warning: store.persistent ? '' : STORAGE_MISSING,
+    mailMode: mailer.MODE,
+    telegramConfigured: telegram.isConfigured(),
+    sheets: sheets.getStatus(),
+    dailyReport: sec.dailyReport || null,
+  });
 });
 
 app.post('/api/auth/password', requireAdmin, smallJson, async (req, res, next) => {
@@ -1614,6 +1658,254 @@ app.get('/api/admin/attachments/:id', requireAdmin, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+/* ---------- admin: document management ---------- */
+
+app.get('/api/admin/attachments', requireAdmin, async (req, res, next) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store');
+    await Promise.all([store.ensure('attachments'), store.ensure('messages')]);
+    const allAtts = store.read('attachments', []);
+    const messages = store.read('messages', []);
+    const byMsg = new Map(messages.map((m) => [m.id, m]));
+    const docs = allAtts
+      .filter((a) => a.messageId)
+      .map((a) => {
+        const m = byMsg.get(a.messageId);
+        return {
+          id: a.id,
+          name: a.name,
+          size: a.size,
+          mime: a.mime || 'application/octet-stream',
+          createdAt: a.createdAt,
+          messageId: a.messageId,
+          submissionType: m ? m.type : 'unknown',
+          applicantName: m ? m.name : 'Unknown',
+          applicantEmail: m ? m.email : '',
+          submissionStatus: m ? (m.status || 'received') : '',
+          submissionDate: m ? m.createdAt : a.createdAt,
+        };
+      })
+      .reverse();
+    res.json({ documents: docs, storage: store.MODE, persistent: store.persistent });
+  } catch (err) { next(err); }
+});
+
+/* ---------- admin: Google Sheets OAuth 2.0 & sync ---------- */
+
+function adminGoogleRedirectUri(req) {
+  const base = process.env.GOOGLE_SHEETS_REDIRECT_URI || `${req.protocol}://${req.get('host')}`;
+  return base.replace(/\/api\/admin\/google\/callback$/, '').replace(/\/$/, '') + '/api/admin/google/callback';
+}
+
+function adminGoogleStateCookie(req, value, maxAgeSec) {
+  const secure = IS_PROD || req.secure ? '; Secure' : '';
+  return `vx_admin_gstate=${value}; HttpOnly; SameSite=Lax; Path=/api/admin/google; Max-Age=${maxAgeSec}${secure}`;
+}
+
+app.get('/api/admin/google/status', requireAdmin, (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(sheets.getStatus());
+});
+
+app.get('/api/admin/google/start', (req, res) => {
+  const session = getSession(req);
+  if (!session) return res.redirect(302, '/admin/#dashboard');
+  if (!sheets.isOAuthConfigured()) {
+    return res.redirect(302, '/admin/#exports?google_error=not_configured');
+  }
+  const state = sheets.createOAuthState();
+  const payload = Buffer.from(JSON.stringify({ s: state, u: session.username, e: Date.now() + 10 * 60 * 1000 })).toString('base64url');
+  const signed = `${payload}.${sign(payload)}`;
+  res.setHeader('Set-Cookie', adminGoogleStateCookie(req, signed, 600));
+  return res.redirect(302, sheets.buildAuthUrl(adminGoogleRedirectUri(req), state));
+});
+
+app.get('/api/admin/google/callback', async (req, res) => {
+  const cookies = parseCookies(req);
+  const rawCookie = cookies.vx_admin_gstate || '';
+  res.setHeader('Set-Cookie', adminGoogleStateCookie(req, '', 0));
+
+  const [cookiePayload, cookieSig] = rawCookie.split('.');
+  let parsed = null;
+  if (cookiePayload && cookieSig && sign(cookiePayload) === cookieSig) {
+    try { parsed = JSON.parse(Buffer.from(cookiePayload, 'base64url').toString('utf8')); } catch (_) { parsed = null; }
+  }
+  const admin = store.read('admin');
+  const queryState = String((req.query && req.query.state) || '');
+  if (!parsed || !admin || parsed.u !== admin.username || typeof parsed.e !== 'number' || parsed.e < Date.now()) {
+    return res.redirect(302, '/admin/#exports?google_error=session_expired');
+  }
+  if (!parsed.s || parsed.s !== queryState) {
+    return res.redirect(302, '/admin/#exports?google_error=invalid_state');
+  }
+  if (req.query && req.query.error) {
+    return res.redirect(302, '/admin/#exports?google_error=' + encodeURIComponent(String(req.query.error)));
+  }
+  const code = String((req.query && req.query.code) || '');
+  if (!code) {
+    return res.redirect(302, '/admin/#exports?google_error=missing_code');
+  }
+  try {
+    await sheets.completeOAuthCallback(code, adminGoogleRedirectUri(req));
+    return res.redirect(302, '/admin/#exports?google=connected');
+  } catch (err) {
+    console.error('Admin Google Sheets OAuth callback failed:', err.message);
+    return res.redirect(302, '/admin/#exports?google_error=' + encodeURIComponent(err.message));
+  }
+});
+
+app.post('/api/admin/google/disconnect', requireAdmin, async (req, res, next) => {
+  try {
+    sheets.disconnect();
+    await store.flush();
+    res.json({ ok: true, status: sheets.getStatus() });
+  } catch (err) { next(err); }
+});
+
+app.post('/api/admin/sheets/retry', requireAdmin, smallJson, async (req, res, next) => {
+  try {
+    const gs = sheets.getStatus();
+    if (!gs.connected) {
+      throw new HttpError(400, 'Google account is not connected. Connect Google Sheets first.');
+    }
+    await store.ensure('messages');
+    const messages = store.read('messages', []);
+    const targetId = req.body && req.body.id ? String(req.body.id) : '';
+    const siteUrl = (process.env.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+
+    const candidates = messages.filter((m) => {
+      if (m.type !== 'internship' && m.type !== 'booking') return false;
+      if (targetId) return m.id === targetId;
+      return m.sheets !== 'sent';
+    });
+
+    let synced = 0;
+    let failed = 0;
+    for (const m of candidates) {
+      const result = await sheets.syncSubmission(m, siteUrl);
+      m.sheets = result.status;
+      if (result.error) m.sheetsError = result.error;
+      else delete m.sheetsError;
+      if (result.status === 'sent') {
+        m.sheetsSyncedAt = new Date().toISOString();
+        synced += 1;
+      } else {
+        failed += 1;
+      }
+    }
+    if (candidates.length) {
+      store.write('messages', messages);
+      await store.flush();
+    }
+    res.json({ ok: true, total: candidates.length, synced, failed, status: sheets.getStatus() });
+  } catch (err) { next(err); }
+});
+
+/* ---------- admin: Excel (.xlsx) exports ---------- */
+
+function istDateStamp() {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+}
+
+app.get('/api/admin/export/internships.xlsx', requireAdmin, async (req, res, next) => {
+  try {
+    await store.ensure('messages');
+    const messages = store.read('messages', []);
+    const siteUrl = (process.env.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    const buf = await excel.generateInternshipWorkbook(messages, siteUrl);
+    const filename = `veyonix-internship-applications-${istDateStamp()}.xlsx`;
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(buf);
+  } catch (err) { next(err); }
+});
+
+app.get('/api/admin/export/services.xlsx', requireAdmin, async (req, res, next) => {
+  try {
+    await store.ensure('messages');
+    const messages = store.read('messages', []);
+    const siteUrl = (process.env.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    const buf = await excel.generateServiceWorkbook(messages, siteUrl);
+    const filename = `veyonix-service-requests-${istDateStamp()}.xlsx`;
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(buf);
+  } catch (err) { next(err); }
+});
+
+app.get('/api/admin/export/all.xlsx', requireAdmin, async (req, res, next) => {
+  try {
+    await store.ensure('messages');
+    const messages = store.read('messages', []);
+    const siteUrl = (process.env.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    const buf = await excel.generateAllWorkbook(messages, siteUrl);
+    const filename = `veyonix-all-submissions-${istDateStamp()}.xlsx`;
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(buf);
+  } catch (err) { next(err); }
+});
+
+/* ---------- admin & cron: Telegram 24-hour IST report ---------- */
+
+let dailyReportInFlight = false;
+
+async function runDailyReport(siteUrl, { dryRun = false, force = false } = {}) {
+  if (dailyReportInFlight) return { ok: false, skipped: 'in_flight' };
+  dailyReportInFlight = true;
+  try {
+    await store.ensure('messages');
+    const messages = store.read('messages', []);
+    const todayIST = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const sec = store.read('secret') || {};
+    if (!force && !dryRun && sec.dailyReport && sec.dailyReport.lastDate === todayIST) {
+      return { ok: true, skipped: 'already_sent_today', istDate: todayIST };
+    }
+    const result = await telegram.sendDailyReport(messages, siteUrl, { dryRun });
+    if (!dryRun) {
+      store.write('secret', {
+        ...sec,
+        dailyReport: {
+          lastDate: result.istDate,
+          lastSentAt: new Date().toISOString(),
+          stats: result.stats,
+        },
+      });
+      await store.flush();
+    }
+    return result;
+  } finally {
+    dailyReportInFlight = false;
+  }
+}
+
+app.post('/api/admin/telegram/daily-report', requireAdmin, smallJson, async (req, res, next) => {
+  try {
+    const dryRun = Boolean(req.body && req.body.dryRun);
+    const siteUrl = (process.env.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    const result = await runDailyReport(siteUrl, { dryRun, force: true });
+    res.json(result);
+  } catch (err) { next(err); }
+});
+
+app.get('/api/cron/daily-report', async (req, res, next) => {
+  try {
+    const cronSecret = String(process.env.CRON_SECRET || '').trim();
+    const authHeader = String(req.get('Authorization') || '');
+    const isCron = cronSecret && authHeader === `Bearer ${cronSecret}`;
+    const isAdmin = Boolean(getSession(req));
+    if (!isCron && !isAdmin) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    const siteUrl = (process.env.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    const result = await runDailyReport(siteUrl, { force: false });
+    res.json(result);
+  } catch (err) { next(err); }
+});
+
 /* ---------- admin: visitor accounts ---------- */
 
 app.get('/api/admin/users', requireAdmin, async (req, res, next) => {
@@ -1729,16 +2021,50 @@ app.use((err, req, res, next) => {
   res.status(status).send(message);
 });
 
-module.exports = { app, ready };
+module.exports = { app, ready, runDailyReport };
 
 // On Vercel the app is loaded by api/index.js; elsewhere it starts its own web server.
 if (require.main !== module) return;
+
+function currentISTHourAndDate() {
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    hour12: false,
+  }).formatToParts(now);
+  const get = (t) => (parts.find((p) => p.type === t) || {}).value || '';
+  return { date: `${get('year')}-${get('month')}-${get('day')}`, hour: Number(get('hour')) };
+}
+
+function startDailyReportScheduler() {
+  const check = async () => {
+    try {
+      if (!telegram.isConfigured()) return;
+      const { date, hour } = currentISTHourAndDate();
+      if (hour < 9) return; // Run at or after 09:00 AM IST each day
+      const sec = store.read('secret') || {};
+      if (sec.dailyReport && sec.dailyReport.lastDate === date) return;
+      const siteUrl = (process.env.SITE_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
+      await runDailyReport(siteUrl, { force: false });
+    } catch (err) {
+      console.error('Scheduled 24-hour Telegram report failed:', err && err.message ? err.message : err);
+    }
+  };
+  const timer = setInterval(check, 5 * 60 * 1000);
+  if (typeof timer.unref === 'function') timer.unref();
+  setTimeout(check, 15000).unref();
+}
 
 const server = app.listen(PORT, () => {
   console.log(`Veyonix website running at http://localhost:${PORT}`);
   console.log(`Admin panel: http://localhost:${PORT}/admin`);
   ready.then(() => {
     if (!store.read('admin')) console.log('No admin account yet. Set ADMIN_USERNAME and ADMIN_PASSWORD, or run "npm run create-admin".');
+    startDailyReportScheduler();
   }, () => {});
 });
 
